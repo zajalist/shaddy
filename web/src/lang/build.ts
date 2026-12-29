@@ -27,28 +27,46 @@ precision highp float;
 uniform vec3 iResolution;
 uniform float iTime;
 uniform vec4 iMouse;
+uniform int iFrame;
 uniform sampler2D iChannel0;
+uniform sampler2D iChannel1;
+uniform sampler2D iChannel2;
+uniform sampler2D iChannel3;
+uniform sampler2D iBufferA;
+uniform sampler2D iBufferB;
+uniform sampler2D iBufferC;
+uniform sampler2D iBufferD;
 out vec4 shaddyOut;`;
-const GLSL_MAIN = `void main() {
+const glslMain = (entry: string, keepAlpha: boolean) => `void main() {
   vec4 c = vec4(0.0, 0.0, 0.0, 1.0);
-  mainImage(c, gl_FragCoord.xy);
-  shaddyOut = vec4(c.rgb, 1.0);
+  ${entry}(c, gl_FragCoord.xy);
+  shaddyOut = ${keepAlpha ? 'c' : 'vec4(c.rgb, 1.0)'};
 }`;
+const GLSL_MAIN = glslMain('mainImage', false);
 
-/** WebGL2 fragment shader for the preview. lineOffset maps GL error lines back to user lines. */
-export function assemble(doc: Doc): { src: string; lineOffset: number } {
+/** Which render passes a document defines: bufferA..bufferD, then the image. */
+export function passNames(doc: Doc): string[] {
+  const have = new Set(fns(doc).map((f) => f.name));
+  return [...['A', 'B', 'C', 'D'].filter((l) => have.has('buffer' + l)), 'image'];
+}
+
+/** WebGL2 fragment shaders for the preview, one per pass. lineOffset maps GL error lines back to user lines. */
+export function assemble(doc: Doc): { src: string; passes: { name: string; src: string }[]; lineOffset: number } {
   const u = used(doc);
   const hasScene = fns(doc).some((f) => f.name === 'scene');
   const head = [GLSL_HEAD, u.scene ? 'float scene(vec3 p);' : '', libText(u.blocks, 'glsl')].filter(Boolean).join('\n') + '\n';
-  const tail = (u.scene && !hasScene ? DEFAULT_SCENE + '\n' : '') + GLSL_MAIN + '\n';
-  return { src: head + print(doc, 'glsl').text + tail, lineOffset: head.split('\n').length - 1 };
+  const body = head + print(doc, 'glsl').text + (u.scene && !hasScene ? DEFAULT_SCENE + '\n' : '');
+  const passes = passNames(doc).map((name) => ({ name, src: body + (name === 'image' ? GLSL_MAIN : glslMain('buffer' + name, true)) + '\n' }));
+  return { src: passes[passes.length - 1]!.src, passes, lineOffset: head.split('\n').length - 1 };
 }
 
 const HLSL_HEAD = `// Exported from Shaddy. Bind these however your engine expects.
 float3 iResolution;
 float iTime;
 float4 iMouse;
-sampler2D iChannel0;
+int iFrame;
+sampler2D iChannel0, iChannel1, iChannel2, iChannel3;
+sampler2D iBufferA, iBufferB, iBufferC, iBufferD; // render bufferA..D into these before the image
 float mod(float x, float y) { return x - y * floor(x / y); }
 float2 mod(float2 x, float y) { return x - y * floor(x / y); }
 float3 mod(float3 x, float y) { return x - y * floor(x / y); }

@@ -3,6 +3,7 @@ import { Button } from '@radix-ui/themes';
 import { Plus } from '@phosphor-icons/react';
 import { Link, go } from '../main';
 import { listShaders, supabase } from '../data/store';
+import { Logo } from './Icon';
 import type { Shader } from '../data/seeds';
 import { parse } from '../lang/lang';
 import { assemble } from '../lang/build';
@@ -12,7 +13,7 @@ function Card({ s, delay }: { s: Shader; delay: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [bad, setBad] = useState(false);
   useEffect(() => {
-    let src = ''; try { src = assemble(parse(s.code).doc).src; } catch { setBad(true); return; }
+    let src: ReturnType<typeof assemble>['passes']; try { src = assemble(parse(s.code).doc).passes; } catch { setBad(true); return; }
     let raf = 0; let hover = false; const t0 = performance.now();
     const frame = () => { renderThumb(src, ref.current!, 3 + (performance.now() - t0) / 1000); if (hover) raf = requestAnimationFrame(frame); };
     const first = setTimeout(() => { if (renderThumb(src, ref.current!, 3)) setBad(true); }, delay);
@@ -64,7 +65,7 @@ export function Library() {
   return (
     <div className="library">
       <header className="bar">
-        <span className="logo"><span className="logo-mark" />shaddy</span>
+        <span className="logo"><Logo />shaddy</span>
         <span className="dim tagline">Light and shaders, from blocks or code</span>
         <span className="grow" />
         <Button size="2" onClick={() => go('/new')}><Plus size={15} weight="bold" />New shader</Button>

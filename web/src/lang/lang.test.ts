@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parse, print, parseExpr, printExpr, fns, type Lang } from './lang';
 import { BLOCKS, BY_NAME } from './stdlib';
 import { assemble, exportSource } from './build';
-import { addBlock, connect, removeNode, setSlot, viewFn } from './graph';
+import { addBlock, addBuffer, connect, removeNode, setSlot, viewFn } from './graph';
 import { SEEDS, STARTER } from '../data/seeds';
 
 const TRICKY = `#define TAU 6.28318
@@ -30,6 +30,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   fragColor = vec4(pal(extra), 1.0);
 }
 `;
+const seed = (id: string) => SEEDS.find((s) => s.id === id)!.code;
 const all = [...SEEDS.map((s) => s.code), STARTER, TRICKY, ...BLOCKS.filter((b) => b.src).map((b) => b.src!)];
 
 describe('code <-> graph is a bijection', () => {
@@ -72,10 +73,10 @@ describe('code <-> graph is a bijection', () => {
     expect(printExpr(parseExpr('((a)+(b))*c')!)).toBe('(a + b) * c');
   });
   it('spans point at the right statement', () => {
-    const { doc, spans } = parse(SEEDS[0]!.code);
+    const { doc, spans } = parse(seed('lanterns'));
     const main = fns(doc).find((f) => f.name === 'mainImage')!;
     const [s, e] = spans.get(main.body[1]!)!;
-    expect(SEEDS[0]!.code.slice(s, e)).toBe('vec3 ro = orbit(iTime * 0.15, 9.0, 2.5);');
+    expect(seed('lanterns').slice(s, e)).toBe('vec3 ro = orbit(iTime * 0.15, 9.0, 2.5);');
   });
 });
 
@@ -84,11 +85,30 @@ describe('library', () => {
     for (const b of BLOCKS) if (b.src) for (const a of b.args) expect(a.def, `${b.name}.${a.name}`).toBeTruthy();
   });
   it('assembles only what is used, with dependencies first', () => {
-    const { src } = assemble(parse(SEEDS[0]!.code).doc);
+    const { src } = assemble(parse(seed('lanterns')).doc);
     expect(src).toContain('float glowMarch(');
     expect(src).not.toContain('float caustics(');
     expect(src.indexOf('float scene(vec3 p);')).toBeLessThan(src.indexOf('float glowMarch('));
-    expect(exportSource(parse(SEEDS[2]!.code).doc, 'hlsl')).toContain('float aurora(float2 p, float t)');
+    expect(exportSource(parse(seed('aurora')).doc, 'hlsl')).toContain('float aurora(float2 p, float t)');
+  });
+});
+
+describe('buffers', () => {
+  it('builds one pass per buffer function, in order, then the image', () => {
+    const { passes } = assemble(parse(seed('trails')).doc);
+    expect(passes.map((p) => p.name)).toEqual(['A', 'image']);
+    expect(passes[0]!.src).toContain('bufferA(c, gl_FragCoord.xy);');
+    expect(passes[1]!.src).toContain('mainImage(c, gl_FragCoord.xy);');
+    const hlsl = print(parse(seed('trails')).doc, 'hlsl').text;
+    expect(hlsl).toContain('float3 col = trail(iBufferA, fragCoord, fresh, 0.97);');
+  });
+  it('adds buffers A to D and stays canonical', () => {
+    let doc = parse(STARTER).doc;
+    for (const l of ['A', 'B', 'C', 'D']) { const r = addBuffer(doc)!; expect(r.name).toBe('buffer' + l); doc = r.doc; }
+    expect(addBuffer(doc)).toBeNull();
+    expect(assemble(doc).passes.map((p) => p.name)).toEqual(['A', 'B', 'C', 'D', 'image']);
+    expect(parse(print(doc).text).doc).toEqual(doc);
+    expect(parse(print(doc, 'hlsl').text, 'hlsl').doc).toEqual(doc);
   });
 });
 

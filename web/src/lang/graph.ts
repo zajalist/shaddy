@@ -1,13 +1,13 @@
 // The graph is a *view* of a function body, plus edit operations that return
 // a new document. Nothing here stores anything the code does not also say.
 import { parseExpr, printExpr, printStmt, fns, type Doc, type Expr, type Fn, type Stmt, type Lang } from './lang';
-import { BLOCKS, BY_NAME, CAT_COLOR, CTOR_TITLE, argNames, type Block } from './stdlib';
+import { BLOCKS, BY_NAME, CAT_COLOR, CTOR_TITLE, SAMPLERS, argNames, type Block } from './stdlib';
 
-export const NODE_W = 216, HEAD_H = 40, ROW_H = 28, LINE_H = 15, PAD = 6;
+export const NODE_W = 236, HEAD_H = 50, ROW_H = 30, LINE_H = 15, PAD = 8;
 
 export interface Slot {
   key: string; label: string; expr: Expr; text: string;
-  kind: 'num' | 'color' | 'wire' | 'text' | 'self';
+  kind: 'num' | 'color' | 'wire' | 'text' | 'self' | 'tex';
   type?: string; min?: number; max?: number; refs: string[];
 }
 export interface NodeV {
@@ -18,7 +18,7 @@ export interface NodeV {
 export interface Wire { from: string; port: number; to: string; slot: number; type?: string }
 
 const OPNAME: Record<string, string> = { '+': 'Add', '-': 'Subtract', '*': 'Multiply', '/': 'Divide' };
-const BUILTIN = new Set(['iTime', 'iResolution', 'iMouse', 'iChannel0']);
+const BUILTIN = new Set(['iTime', 'iResolution', 'iMouse', 'iFrame', ...SAMPLERS]);
 
 function freeIds(e: Expr | null, out: string[] = []): string[] {
   if (!e) return out;
@@ -52,7 +52,7 @@ function slotsOf(s: Stmt, L: Lang): { title: string; block?: Block; slots: Slot[
   const e = exprOf(s); if (!e) return { title: s.k === 'ret' ? 'Return' : 'Code', slots: [] };
   const mk = (key: string, label: string, x: Expr, meta?: { type?: string; min?: number; max?: number; color?: boolean }): Slot => ({
     key, label, expr: x, text: printExpr(x, L), refs: [], type: meta?.type, min: meta?.min, max: meta?.max,
-    kind: isNum(x) ? 'num' : meta?.color && x.k === 'call' && x.f === 'vec3' && x.a.length === 3 && x.a.every(isNum) ? 'color' : x.k === 'id' ? 'wire' : 'text',
+    kind: meta?.type === 'sampler2D' && x.k === 'id' && SAMPLERS.includes(x.v) ? 'tex' : isNum(x) ? 'num' : meta?.color && x.k === 'call' && x.f === 'vec3' && x.a.length === 3 && x.a.every(isNum) ? 'color' : x.k === 'id' ? 'wire' : 'text',
   });
   if (e.k === 'call') {
     const block = BY_NAME.get(e.f);
@@ -85,7 +85,7 @@ export function viewFn(fn: Fn, L: Lang = 'glsl'): { nodes: NodeV[]; wires: Wire[
     const out = fn.params.find((p) => /\bout\b/.test(p.q) && w.includes(p.name));
     const node: NodeV = {
       key, idx, kind: s.k, slots, raw: s.k === 'raw' ? printStmt(s, L).split('\n') : [],
-      title: out && fn.name === 'mainImage' ? 'Screen' : title,
+      title: out ? (fn.name === 'mainImage' ? 'Screen' : 'Buffer output') : title,
       color: '',
       cat: out ? 'Screen' : s.k === 'ret' ? 'Return' : s.k === 'raw' ? 'Code' : block?.cat ?? 'Math',
       icon: block?.name ?? '',
@@ -110,6 +110,24 @@ export function viewFn(fn: Fn, L: Lang = 'glsl'): { nodes: NodeV[]; wires: Wire[
   return { nodes, wires };
 }
 
+/** Add the next free buffer pass (bufferA..D) before the image function. */
+export function addBuffer(doc: Doc): { doc: Doc; name: string } | null {
+  const have = new Set(fns(doc).map((f) => f.name));
+  const letter = ['A', 'B', 'C', 'D'].find((l) => !have.has('buffer' + l)); if (!letter) return null;
+  const name = 'buffer' + letter;
+  const fn: Fn = { k: 'fn', type: 'void', name, note: [` Buffer ${letter}: an extra picture other passes can read as iBuffer${letter}.`],
+    params: [{ q: 'out', type: 'vec4', name: 'fragColor' }, { q: 'in', type: 'vec2', name: 'fragCoord' }],
+    body: [
+      { k: 'let', id: 'uv', type: 'vec2', isConst: false, e: parseExpr('screenUV(fragCoord)')!, note: [] },
+      { k: 'let', id: 'light', type: 'float', isConst: false, e: parseExpr('softGlow(uv, 0.2)')!, note: [] },
+      { k: 'let', id: 'col', type: 'vec3', isConst: false, e: parseExpr('tint(light, vec3(1.0, 0.6, 0.2))')!, note: [] },
+      { k: 'set', target: { k: 'id', v: 'fragColor' }, op: '=', e: parseExpr('vec4(col, 1.0)')!, note: [] },
+    ] };
+  const at = doc.items.findIndex((it) => it.k === 'fn' && it.name === 'mainImage');
+  const items = [...doc.items]; items.splice(at < 0 ? items.length : at, 0, fn);
+  return { doc: { items }, name };
+}
+
 /** Left-to-right layout for nodes that have no saved position. */
 export function autoLayout(nodes: NodeV[], wires: Wire[]): Record<string, { x: number; y: number }> {
   const col = new Map<string, number>();
@@ -117,7 +135,7 @@ export function autoLayout(nodes: NodeV[], wires: Wire[]): Record<string, { x: n
   const last = nodes[nodes.length - 1];
   if (last && !last.outs.length) col.set(last.key, Math.max(...col.values()));
   const y = new Map<number, number>(); const out: Record<string, { x: number; y: number }> = {};
-  for (const n of nodes) { const c = col.get(n.key)!; const top = y.get(c) ?? 24; out[n.key] = { x: 24 + c * (NODE_W + 72), y: top }; y.set(c, top + n.h + 28); }
+  for (const n of nodes) { const c = col.get(n.key)!; const top = y.get(c) ?? 24; out[n.key] = { x: 24 + c * (NODE_W + 76), y: top }; y.set(c, top + n.h + 28); }
   return out;
 }
 

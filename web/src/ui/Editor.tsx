@@ -2,15 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, go } from '../main';
 import { parse, print, fns, SyntaxErr, type Doc, type Lang, type Spans } from '../lang/lang';
 import { assemble, exportSource } from '../lang/build';
-import { addBlock, nodeKey, setSlot } from '../lang/graph';
+import { addBlock, addBuffer, nodeKey, setSlot } from '../lang/graph';
 import type { Block } from '../lang/stdlib';
-import type { GLError } from '../gl/renderer';
+import { BUILTIN_TEX, DEFAULT_TEX, builtinTexture, type GLError } from '../gl/renderer';
 import { STARTER, type Layout } from '../data/seeds';
-import { clearDraft, decodeShare, encodeShare, getShader, loadDraft, publish, saveDraft, supabase, unpublish } from '../data/store';
-import { Button, SegmentedControl } from '@radix-ui/themes';
-import { ArrowCounterClockwise, DownloadSimple, ImageSquare, LinkSimple, UploadSimple, Trash } from '@phosphor-icons/react';
+import { clearDraft, decodeShare, encodeShare, getShader, loadDraft, loadTexture, publish, saveDraft, saveTexture, supabase, unpublish } from '../data/store';
+import { Button, Popover, SegmentedControl } from '@radix-ui/themes';
+import { ArrowCounterClockwise, DownloadSimple, ImageSquare, LinkSimple, Plus, UploadSimple, Trash } from '@phosphor-icons/react';
 import { Graph } from './Graph';
 import { Palette, remember } from './Blocks';
+import { Logo } from './Icon';
 import { Code } from './Code';
 import { Preview } from './Preview';
 
@@ -28,7 +29,8 @@ export function Editor({ id }: { id: string | null }) {
   const [reveal, setReveal] = useState(0);
   const [glErr, setGlErr] = useState<GLError | null>(null);
   const [toast, setToast] = useState('');
-  const [image, setImage] = useState<TexImageSource | null>(null);
+  const [tex, setTex] = useState<string[]>(DEFAULT_TEX);
+  const [files, setFiles] = useState<(HTMLImageElement | null)[]>([null, null, null, null]);
   const [right, setRight] = useState(() => +(localStorage.getItem('shaddy:right') ?? 0) || 440);
   const [owner, setOwner] = useState(false);
   const [hasDraft, setHasDraft] = useState(false);
@@ -41,13 +43,19 @@ export function Editor({ id }: { id: string | null }) {
       const s = id ? await getShader(id) : null;
       if (!live) return;
       if (s) base.current = { title: s.title, code: s.code, layout: s.layout ?? {} };
-      const d = shared ?? loadDraft(store) ?? base.current;
-      if (d) { setTitle(d.title); setCode(d.code); setLayout(d.layout ?? {}); }
+      const d: { title: string; code: string; layout: Layout; tex?: string[] } | null = shared ?? loadDraft(store) ?? base.current;
+      if (d) { setTitle(d.title); setCode(d.code); setLayout(d.layout ?? {}); if (d.tex) setTex(d.tex); }
+      (d?.tex ?? []).forEach(async (t, i) => { if (t !== 'file') return; const blob = await loadTexture(store, i); if (blob && live) showFile(i, blob); });
       setHasDraft(!!loadDraft(store)); setReady(true);
     })();
     if (supabase) supabase.auth.getSession().then(({ data }) => live && setOwner(!!data.session));
     return () => { live = false; };
   }, [id]);
+
+  const showFile = (i: number, blob: Blob) => { const img = new Image(); img.onload = () => setFiles((f) => f.map((x, j) => (j === i ? img : x))); img.src = URL.createObjectURL(blob); };
+  const textures = useMemo(() => tex.map((t, i) => (t === 'file' ? files[i] ?? null : builtinTexture(t))), [tex, files]);
+  const setChannel = (i: number, v: string) => setTex((t) => t.map((x, j) => (j === i ? v : x)));
+  const importTexture = (i: number, e: React.ChangeEvent<HTMLInputElement>) => { const f = e.target.files?.[0]; if (!f) return; saveTexture(store, i, f); showFile(i, f); setChannel(i, 'file'); };
 
   // code -> graph. The last program that parsed stays on screen while you type.
   const parsed = useMemo(() => { try { return { ...parse(code, lang), err: null as SyntaxErr | null }; } catch (e) { return { doc: null, spans: null, err: e as SyntaxErr }; } }, [code, lang]);
@@ -64,12 +72,13 @@ export function Editor({ id }: { id: string | null }) {
     const glsl = print(parsed.doc, 'glsl').text;
     const b = base.current;
     const t = setTimeout(() => {
-      if (b && b.code === glsl && b.title === title && !Object.keys(layout).length) return;
-      if (!b && glsl === STARTER && title === 'Untitled') return;
-      saveDraft(store, { title, code: glsl, layout }); setHasDraft(true);
+      const sameTex = tex.join() === DEFAULT_TEX.join();
+      if (b && b.code === glsl && b.title === title && !Object.keys(layout).length && sameTex) return;
+      if (!b && glsl === STARTER && title === 'Untitled' && sameTex) return;
+      saveDraft(store, { title, code: glsl, layout, tex }); setHasDraft(true);
     }, 400);
     return () => clearTimeout(t);
-  }, [parsed.doc, title, layout, ready]);
+  }, [parsed.doc, title, layout, ready, tex]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3200); return () => clearTimeout(t); }, [toast]);
 
   // graph -> code. Every graph edit is a document edit, printed back as text.
@@ -131,11 +140,7 @@ export function Editor({ id }: { id: string | null }) {
     a.href = URL.createObjectURL(new Blob([exportSource(parsed.doc, lang)], { type: 'text/plain' }));
     a.download = `${slug(title)}.${lang}`; a.click(); URL.revokeObjectURL(a.href);
   };
-  const pickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0]; if (!f) return;
-    const img = new Image(); img.onload = () => setImage(img); img.src = URL.createObjectURL(f);
-  };
-  const reset = () => { clearDraft(store); const b = base.current ?? { title: 'Untitled', code: STARTER, layout: {} }; setTitle(b.title); setLang('glsl'); setCode(b.code); setLayout(b.layout); setHasDraft(false); };
+  const reset = () => { clearDraft(store); const b = base.current ?? { title: 'Untitled', code: STARTER, layout: {} }; setTitle(b.title); setLang('glsl'); setCode(b.code); setLayout(b.layout); setTex(DEFAULT_TEX); setHasDraft(false); };
   const doPublish = async () => {
     if (!parsed.doc) return;
     const pid = id ?? slug(title);
@@ -156,14 +161,32 @@ export function Editor({ id }: { id: string | null }) {
   return (
     <div className="editor">
       <header className="bar">
-        <Link to="/" className="logo"><span className="logo-mark" />shaddy</Link>
+        <Link to="/" className="logo"><Logo />shaddy</Link>
         <input className="title-input" value={title} aria-label="Shader title" onChange={(e) => setTitle(e.target.value)} />
         <span className="grow" />
         <SegmentedControl.Root size="1" value={lang} onValueChange={(v) => switchLang(v as Lang)} aria-label="Code language">
           <SegmentedControl.Item value="glsl">GLSL</SegmentedControl.Item>
           <SegmentedControl.Item value="hlsl">HLSL</SegmentedControl.Item>
         </SegmentedControl.Root>
-        <Button size="2" variant="soft" color="gray" asChild><label><ImageSquare size={16} />Picture<input type="file" accept="image/*" hidden onChange={pickImage} /></label></Button>
+        <Popover.Root>
+          <Popover.Trigger><Button size="2" variant="soft" color="gray"><ImageSquare size={16} />Textures</Button></Popover.Trigger>
+          <Popover.Content width="340px" align="end">
+            <div className="tex-list">
+              {tex.map((t, i) => (
+                <div className="tex-row" key={i}>
+                  <img alt="" src={t === 'file' ? files[i]?.src : builtinTexture(t).toDataURL()} />
+                  <div className="tex-meta"><strong>Texture {i}</strong><span className="mono dim">iChannel{i}</span></div>
+                  <select value={t} aria-label={`Texture ${i} source`} onChange={(e) => setChannel(i, e.target.value)}>
+                    {BUILTIN_TEX.map((n) => <option key={n} value={n}>{n}</option>)}
+                    {(t === 'file' || files[i]) && <option value="file">imported</option>}
+                  </select>
+                  <label className="tex-import">Import<input type="file" accept="image/*" hidden onChange={(e) => importTexture(i, e)} /></label>
+                </div>
+              ))}
+              <p className="dim">Imported pictures stay in this browser. Texture 0 is what the Picture blocks read; use Sample texture for the others.</p>
+            </div>
+          </Popover.Content>
+        </Popover.Root>
         {hasDraft && <Button size="2" variant="soft" color="gray" onClick={reset}><ArrowCounterClockwise size={16} />Reset</Button>}
         <Button size="2" variant="soft" color="gray" onClick={share}><LinkSimple size={16} />Share</Button>
         <Button size="2" variant="soft" color="gray" onClick={download}><DownloadSimple size={16} />Export .{lang}</Button>
@@ -174,7 +197,8 @@ export function Editor({ id }: { id: string | null }) {
         <Palette onAdd={(b) => add(b)} />
         <section className="graph-pane">
           <div className="tabs" role="tablist" aria-label="Functions">
-            {list.map((f) => <button key={f.name} role="tab" aria-selected={f.name === fn?.name} onClick={() => { setFnName(f.name); setSel(null); }}>{f.name === 'mainImage' ? 'picture' : f.name}</button>)}
+            {list.map((f) => <button key={f.name} role="tab" aria-selected={f.name === fn?.name} onClick={() => { setFnName(f.name); setSel(null); }}>{f.name === 'mainImage' ? 'Image' : f.name.replace(/^buffer([A-D])$/, 'Buffer $1')}</button>)}
+            {list.filter((f) => /^buffer[A-D]$/.test(f.name)).length < 4 && <button className="add-buffer" onClick={() => edit((d) => { const r = addBuffer(d); if (!r) return 'All four buffers are in use'; setFnName(r.name); setSel(null); return r.doc; })}><Plus size={12} weight="bold" />Buffer</button>}
             <span className="grow" />
             <span className="mono dim sync">{parsed.err ? 'graph paused until the code parses' : 'graph = code'}</span>
           </div>
@@ -183,7 +207,7 @@ export function Editor({ id }: { id: string | null }) {
         </section>
         <div className="split" onPointerDown={split} onDoubleClick={() => setRight(440)} role="separator" aria-orientation="vertical" aria-label="Resize graph and code" />
         <section className="right">
-          <Preview src={built.src} image={image} onError={setGlErr} />
+          <Preview passes={built.passes} textures={textures} onError={setGlErr} />
           <Code value={code} sel={selRange} err={errRange} reveal={reveal} onChange={setCode} onCursor={onCursor} />
           <div className={`status mono${status ? ' bad' : ''}`} role="status">{status || 'Compiles. Edit either side; the other follows.'}</div>
         </section>

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { IconButton } from '@radix-ui/themes';
 import { ArrowCounterClockwise, Pause, Play } from '@phosphor-icons/react';
-import { Renderer, type GLError } from '../gl/renderer';
+import { Renderer, type GLError, type Pass } from '../gl/renderer';
 
-export function Preview({ src, image, onError }: { src: string; image: TexImageSource | null; onError: (e: GLError | null) => void }) {
+export function Preview({ passes, textures, onError }: { passes: Pass[]; textures: (TexImageSource | null)[]; onError: (e: GLError | null) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const r = useRef<Renderer | null>(null);
-  const good = useRef('');
+  const good = useRef<Pass[]>([]);
   const clock = useRef({ base: 0, start: performance.now(), paused: false });
   const mouse = useRef<[number, number, number, number]>([0, 0, 0, 0]);
   const [paused, setPaused] = useState(false);
@@ -21,15 +21,19 @@ export function Preview({ src, image, onError }: { src: string; image: TexImageS
       const w = Math.max(2, Math.round(c.clientWidth * dpr)), h = Math.max(2, Math.round(c.clientHeight * dpr));
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
       const k = clock.current; const t = k.paused ? k.base : k.base + (now - k.start) / 1000;
-      if (good.current) ren.draw(good.current, t, mouse.current);
+      if (good.current.length) ren.frame(good.current, t, mouse.current);
       frames++;
       if (now - last > 500) { setInfo({ fps: Math.round((frames * 1000) / (now - last)), t, w, h }); frames = 0; last = now; }
     };
     raf = requestAnimationFrame(loop);
     return () => { cancelAnimationFrame(raf); ren.dispose(); };
   }, []);
-  useEffect(() => { const e = r.current!.compile(src); if (!e) good.current = src; onError(e); }, [src]);
-  useEffect(() => { if (image) r.current?.setImage(image); }, [image]);
+  useEffect(() => {
+    let err: GLError | null = null;
+    for (const p of passes) { err = r.current!.compile(p.src); if (err) break; }
+    if (!err) good.current = passes; onError(err);
+  }, [passes]);
+  useEffect(() => { textures.forEach((t, i) => { if (t) r.current?.setChannel(i, t); }); }, [textures]);
 
   const toggle = () => {
     const k = clock.current; const now = performance.now();

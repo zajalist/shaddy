@@ -89,6 +89,16 @@ const RAW: [cat: string, label: string, spec: string, src: string, doc: string][
   ['Picture', 'Lens warp', 'uv=uv amount=0.4:-1:2', `vec2 lensWarp(vec2 uv, float amount) { vec2 q = uv - 0.5; return 0.5 + q * (1.0 + amount * dot(q, q)); }`, 'Bulges or pinches the picture.'],
   ['Picture', 'Wobble', 'uv=uv amount=0.01:0:0.1 waves=20.0:1:80 t=iTime', `vec2 wobble(vec2 uv, float amount, float waves, float t) { return uv + amount * vec2(sin(uv.y * waves + t), cos(uv.x * waves + t)); }`, 'Wavy picture, like heat haze.'],
 
+  ['Picture', 'Sample texture', 'tex=iChannel1 uv=uv', `vec3 sampleTex(sampler2D tex, vec2 uv) { return texture(tex, uv).rgb; }`, 'Reads any texture you imported, at a position from 0 to 1.'],
+  ['Picture', 'Texture on screen', 'tex=iChannel1 p=uv scale=1.0:0.1:10', `vec3 screenTex(sampler2D tex, vec2 p, float scale) { return texture(tex, p * scale + 0.5).rgb; }`, 'Wraps a texture across the screen, repeating.'],
+
+  // -- Buffer (extra render passes and feedback)
+  ['Buffer', 'Read buffer', 'buf=iBufferA fragCoord=fragCoord', `vec3 readBuffer(sampler2D buf, vec2 fragCoord) { return texture(buf, fragCoord / iResolution.xy).rgb; }`, 'Reads what a buffer drew at this pixel. A buffer reading itself sees the previous frame.'],
+  ['Buffer', 'Read buffer at', 'buf=iBufferA uv=uv', `vec3 readBufferAt(sampler2D buf, vec2 uv) { return texture(buf, uv).rgb; }`, 'Reads a buffer at any position from 0 to 1.'],
+  ['Buffer', 'Trail', 'buf=iBufferA fragCoord=fragCoord fresh=col fade=0.96:0.5:1', `vec3 trail(sampler2D buf, vec2 fragCoord, vec3 fresh, float fade) { return max(fresh, readBuffer(buf, fragCoord) * fade); }`, 'Keeps a fading copy of the last frame, so moving lights leave trails.'],
+  ['Buffer', 'Smear', 'buf=iBufferA fragCoord=fragCoord drift=vec2(0.0,1.0) fade=0.98:0.5:1', `vec3 smear(sampler2D buf, vec2 fragCoord, vec2 drift, float fade) { return readBuffer(buf, fragCoord - drift) * fade; }`, 'The last frame, pushed along a direction in pixels. Makes smoke and streaks.'],
+  ['Buffer', 'Blur buffer', 'buf=iBufferA fragCoord=fragCoord radius=4.0:0:30', `vec3 blurBuffer(sampler2D buf, vec2 fragCoord, float radius) { vec3 s = vec3(0.0); for (int i = 0; i < 16; i++) { float a = float(i) * 2.39996; float r = sqrt((float(i) + 0.5) / 16.0) * radius; s += readBuffer(buf, fragCoord + r * vec2(cos(a), sin(a))); } return s / 16.0; }`, 'A soft copy of a buffer. Radius is in pixels.'],
+
   // -- 3D shape (distance functions)
   ['3D shape', 'Sphere', 'p=p radius=1.0:0:4', `float sdSphere(vec3 p, float radius) { return length(p) - radius; }`, 'A ball.'],
   ['3D shape', 'Box', 'p=p size=vec3(0.7,0.7,0.7)', `float sdBox(vec3 p, vec3 size) { vec3 q = abs(p) - size; return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0); }`, 'A box.'],
@@ -195,11 +205,12 @@ export const BLOCKS: Block[] = [
   }),
   ...TPL.map(([cat, label, type, varName, tpl, doc]): Block => ({ name: '', label, cat, doc, type, varName, tpl, args: [] })),
 ];
+export const SAMPLERS = ['iChannel0', 'iChannel1', 'iChannel2', 'iChannel3', 'iBufferA', 'iBufferB', 'iBufferC', 'iBufferD'];
 export const BY_NAME = new Map(BLOCKS.filter((b) => b.name).map((b) => [b.name, b]));
-export const CATS = ['Start', 'Shape', 'Pattern', 'Light', 'Color', 'Picture', 'Move', '3D shape', '3D space', 'Camera', '3D light', 'Math'];
+export const CATS = ['Start', 'Shape', 'Pattern', 'Light', 'Color', 'Picture', 'Buffer', 'Move', '3D shape', '3D space', 'Camera', '3D light', 'Math'];
 export const CAT_COLOR: Record<string, string> = {
-  Start: '#9ba1a6', Shape: '#3dd68c', Pattern: '#8ecf5c', Light: '#ffc53d', Color: '#ff8dcc', Picture: '#e796f3',
+  Start: '#9ba1a6', Shape: '#3dd68c', Pattern: '#8ecf5c', Light: '#ffc53d', Color: '#ff8dcc', Picture: '#e796f3', Buffer: '#ff9592',
   Move: '#70b8ff', '3D shape': '#0bd8b6', '3D space': '#9eb1ff', Camera: '#75c7f0', '3D light': '#baa7ff', Math: '#b0b4ba',
   Screen: '#ffffff', Return: '#ffffff', Code: '#b0b4ba',
 };
-export const TYPE_COLOR: Record<string, string> = { float: '#b0b4ba', int: '#b0b4ba', bool: '#b0b4ba', vec2: '#70b8ff', vec3: '#ff8dcc', vec4: '#baa7ff' };
+export const TYPE_COLOR: Record<string, string> = { float: '#b0b4ba', int: '#b0b4ba', bool: '#b0b4ba', vec2: '#70b8ff', vec3: '#ff8dcc', vec4: '#baa7ff', sampler2D: '#ff9592' };

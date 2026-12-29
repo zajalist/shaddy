@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseExpr, type Doc, type Fn, type Lang } from '../lang/lang';
-import { CAT_COLOR, TYPE_COLOR, type Block } from '../lang/stdlib';
+import { CAT_COLOR, SAMPLERS, TYPE_COLOR, type Block } from '../lang/stdlib';
 import { NODE_W, HEAD_H, ROW_H, autoLayout, connect, disconnect, fmtNum, removeNode, setSlot, viewFn, type NodeV, type Slot } from '../lang/graph';
 import type { Layout } from '../data/seeds';
 import { BlockIcon } from './Icon';
@@ -39,15 +39,17 @@ function SlotRow({ n, sl, fnName, lang, edit, wiring }: { n: NodeV; sl: Slot; fn
   );
   return (
     <div className={cls} data-node={n.idx} data-slot={sl.kind === 'self' ? undefined : sl.key} data-type={sl.type}
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onDoubleClick={() => sl.kind !== 'self' && setTyping(sl.text)}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onDoubleClick={() => sl.kind !== 'self' && sl.kind !== 'tex' && setTyping(sl.text)}
       title={sl.kind === 'num' ? 'Drag to change. Double-click to type.' : sl.kind === 'self' ? undefined : 'Double-click to type. Drop a wire here to connect.'}>
-      {sl.kind === 'num' && ranged && <span className="fill" style={{ width: `calc((100% - 12px) * ${Math.min(1, Math.max(0, (v - sl.min!) / (sl.max! - sl.min!)))})` }} />}
+      {sl.kind === 'num' && ranged && <span className="fill" style={{ width: `calc((100% - 16px) * ${Math.min(1, Math.max(0, (v - sl.min!) / (sl.max! - sl.min!)))})` }} />}
       <button className={`port in${sl.refs.length ? ' on' : ''}`} style={tc(sl.type)} aria-label={sl.refs.length ? `Disconnect ${sl.label}` : `${sl.label} input`}
         onPointerDown={(e) => e.stopPropagation()} onClick={() => sl.kind === 'wire' && edit((d) => disconnect(d, fnName, n.idx, sl))} />
       <span className="label">{sl.label}</span>
       {sl.kind === 'color'
         ? <input type="color" value={hex()} aria-label={sl.label} onChange={(e) => fromHex(e.target.value)} onPointerDown={(e) => e.stopPropagation()} />
-        : <span className={sl.kind === 'wire' ? 'val mono ref' : 'val mono'}>{sl.text}</span>}
+        : sl.kind === 'tex'
+          ? <select className="mono" value={sl.text} aria-label={sl.label} onChange={(e) => set(e.target.value)} onPointerDown={(e) => e.stopPropagation()}>{SAMPLERS.map((x) => <option key={x} value={x}>{x.replace('iChannel', 'Texture ').replace('iBuffer', 'Buffer ')}</option>)}</select>
+          : <span className={sl.kind === 'wire' ? 'val mono ref' : 'val mono'}>{sl.text}</span>}
     </div>
   );
 }
@@ -144,7 +146,7 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
           return (
             <div key={n.key} className={`node${p.sel === n.key ? ' sel' : ''}`} style={{ left: q.x, top: q.y, width: NODE_W, ['--c' as string]: CAT_COLOR[n.cat] ?? '#b0b4ba' }} onPointerDown={(e) => { e.stopPropagation(); p.onSel(n.key); host.current!.focus(); }}>
               <div className="head" onPointerDown={(e) => dragNode(e, n)} title={n.doc || undefined}>
-                <BlockIcon cat={n.cat} name={n.icon} size={15} /><span className="title">{n.title}</span>
+                <BlockIcon cat={n.cat} name={n.icon} size={18} /><span className="names"><span className="title">{n.title}</span><span className="family">{n.cat}</span></span>
                 {n.kind !== 'in' && n.outs[0] && <span className="out mono">{n.outs[0].name}</span>}
                 {n.kind !== 'in' && n.outs[0] && <button className="port outp" style={tc(n.outs[0].type)} aria-label={`Drag a wire from ${n.outs[0].name}`} onPointerDown={(e) => dragWire(e, n, 0)} />}
                 {n.idx >= 0 && !p.locked && <button className="del" aria-label={`Delete ${n.title}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => { edit((d) => removeNode(d, fn.name, n.idx)); p.onSel(null); }}>×</button>}

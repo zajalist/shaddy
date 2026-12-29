@@ -11,6 +11,21 @@ export const STARTER = M(`  vec2 uv = screenUV(fragCoord);
 `);
 
 export const SEEDS: Shader[] = [
+  { id: 'trails', title: 'Light trails', author: 'shaddy', code: `// Buffer A: an extra picture other passes can read as iBufferA.
+void bufferA(out vec4 fragColor, in vec2 fragCoord) {
+  vec2 uv = screenUV(fragCoord);
+  vec2 spot = vec2(0.6 * sin(iTime * 1.3), 0.3 * sin(iTime * 2.1));
+  float light = softGlow(slide(uv, spot), 0.05);
+  vec3 fresh = tint(light, rainbow(iTime * 0.1));
+  vec3 col = trail(iBufferA, fragCoord, fresh, 0.97);
+  fragColor = vec4(col, 1.0);
+}
+
+` + M(`  vec3 lights = readBuffer(iBufferA, fragCoord);
+  vec3 haze = blurBuffer(iBufferA, fragCoord, 14.0);
+  vec3 col = tonemap(lights + haze * 0.6);
+  fragColor = vec4(col, 1.0);
+`) },
   { id: 'lanterns', title: 'Lantern field', author: 'shaddy', code: `// Your 3D world: how far point p is from the nearest shape.
 float scene(vec3 p) {
   vec3 q = repeatFloor(p, 5.0);

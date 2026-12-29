@@ -33,7 +33,7 @@ export async function unpublish(id: string): Promise<string | null> {
   return error?.message ?? null;
 }
 
-export interface Draft { title: string; code: string; layout: Layout }
+export interface Draft { title: string; code: string; layout: Layout; tex?: string[] }
 export const loadDraft = (id: string): Draft | null => { try { return JSON.parse(localStorage.getItem('shaddy:' + id) ?? 'null'); } catch { return null; } };
 export const saveDraft = (id: string, d: Draft) => { try { localStorage.setItem('shaddy:' + id, JSON.stringify(d)); } catch { /* storage full or blocked */ } };
 export const clearDraft = (id: string) => localStorage.removeItem('shaddy:' + id);
@@ -42,3 +42,16 @@ const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(
 const unb64 = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
 export const encodeShare = (d: Draft) => b64(JSON.stringify([d.title, d.code]));
 export const decodeShare = (h: string): Draft | null => { try { const [title, code] = JSON.parse(unb64(h)); return { title, code, layout: {} }; } catch { return null; } };
+
+// Imported textures never leave the browser: they are kept in IndexedDB, per shader and channel.
+const idb = (): Promise<IDBDatabase> => new Promise((res, rej) => {
+  const r = indexedDB.open('shaddy', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('tex');
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+});
+const tx = async <T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
+  const db = await idb();
+  return new Promise((res, rej) => { const q = f(db.transaction('tex', mode).objectStore('tex')); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+};
+export const saveTexture = (id: string, ch: number, file: Blob) => tx('readwrite', (s) => s.put(file, `${id}/${ch}`)).catch(() => undefined);
+export const loadTexture = (id: string, ch: number) => tx<Blob | undefined>('readonly', (s) => s.get(`${id}/${ch}`)).catch(() => undefined);

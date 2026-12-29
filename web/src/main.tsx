@@ -4,8 +4,8 @@ import { Library } from './ui/Library';
 import { Editor } from './ui/Editor';
 import { Theme } from '@radix-ui/themes';
 import '@radix-ui/themes/styles.css';
-import '@fontsource-variable/geist';
-import '@fontsource-variable/geist-mono';
+import '@fontsource-variable/bricolage-grotesque';
+import '@fontsource-variable/martian-mono';
 import './styles.css';
 
 export function go(to: string) { history.pushState(null, '', to); dispatchEvent(new PopStateEvent('popstate')); }
@@ -24,5 +24,5 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <Theme appearance="dark" accentColor="amber" grayColor="slate" radius="large" panelBackground="solid"><App /></Theme>,
+  <Theme appearance="dark" accentColor="ruby" grayColor="mauve" radius="large" panelBackground="solid"><App /></Theme>,
 );

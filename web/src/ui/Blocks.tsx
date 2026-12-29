@@ -35,7 +35,7 @@ function Item({ b, active, detail, onPick, onHover }: { b: Block; active?: boole
   useEffect(() => { if (active) ref.current?.scrollIntoView({ block: 'nearest' }); }, [active]);
   return (
     <button ref={ref} className={`block-item${active ? ' active' : ''}`} onClick={() => onPick(b)} onPointerEnter={() => onHover?.(b)} onFocus={() => onHover?.(b)} title={detail ? undefined : b.doc}>
-      <BlockIcon cat={b.cat} name={blockIconKey(b)} size={15} />
+      <BlockIcon cat={b.cat} name={blockIconKey(b)} size={16} />
       <span className="block-text"><span className="block-name">{b.label}</span>{detail && <span className="block-doc">{b.doc}</span>}</span>
       {detail && <span className="block-cat">{b.cat}</span>}
     </button>
@@ -62,7 +62,7 @@ export function Palette({ onAdd }: { onAdd: (b: Block) => void }) {
             return (
               <section key={c}>
                 <button className="cat" aria-expanded={!!open[c]} onClick={() => setOpen({ ...open, [c]: !open[c] })}>
-                  <CaretRight size={11} weight="bold" className="caret" /><BlockIcon cat={c} size={14} /><span>{c}</span><span className="count">{items.length}</span>
+                  <CaretRight size={11} weight="bold" className="caret" /><BlockIcon cat={c} size={16} bare /><span>{c}</span><span className="count">{items.length}</span>
                 </button>
                 {open[c] && items.map((b) => <Item key={b.label + b.name} b={b} onPick={onAdd} onHover={setHover} />)}
               </section>
