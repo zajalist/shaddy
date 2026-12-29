@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { parseExpr, type Doc, type Fn, type Lang } from '../lang/lang';
 import { BLOCKS, SAMPLERS, type Block } from '../lang/stdlib';
-import { NODE_W, bestCols, bounds, connect, curve, disconnect, fmtNum, outPoint, positions, removeNode, routeWires, setSlot, viewFn, type NodeV, type Pos, type Slot } from '../lang/graph';
+import { NODE_W, bestCols, bounds, connect, curve, disconnect, duplicate, fmtNum, noteH, outPoint, positions, pullOut, removeNode, routeWires, setNote, setSlot, viewFn, type NodeV, type Pos, type Slot } from '../lang/graph';
 import type { Layout } from '../data/seeds';
 import { BlockIcon } from './Icon';
 import { DRAG_TYPE, QuickAdd } from './Blocks';
-import { ArrowsIn, MagicWand, Minus, Plus, X } from '@phosphor-icons/react';
+import { ArrowsIn, ChatText, CopySimple, MagicWand, Minus, Plus, X } from '@phosphor-icons/react';
 
 type Edit = (f: (d: Doc) => Doc | string) => void;
 
@@ -42,8 +42,9 @@ function SlotRow({ n, sl, fnName, lang, edit, wiring }: { n: NodeV; sl: Slot; fn
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onDoubleClick={() => sl.kind !== 'self' && sl.kind !== 'tex' && setTyping(sl.text)}
       title={sl.kind === 'num' ? 'Drag to change. Double-click to type.' : sl.kind === 'self' ? undefined : 'Double-click to type. Drop a wire here to connect.'}>
       {sl.kind === 'num' && ranged && <span className="fill" style={{ width: `calc((100% - 20px) * ${Math.min(1, Math.max(0, (v - sl.min!) / (sl.max! - sl.min!)))})` }} />}
-      <button className={`port in${sl.refs.length ? ' on' : ''}`} aria-label={sl.refs.length ? `Disconnect ${sl.label}` : `${sl.label} input`}
-        onPointerDown={(e) => e.stopPropagation()} onClick={() => sl.kind === 'wire' && edit((d) => disconnect(d, fnName, n.idx, sl))} />
+      <button className={`port in${sl.refs.length ? ' on' : ''}`} aria-label={sl.kind === 'wire' && sl.refs.length ? `Disconnect ${sl.label}` : sl.kind === 'text' ? `Give ${sl.label} its own block` : `${sl.label} input`}
+        title={sl.kind === 'wire' && sl.refs.length ? 'Click to disconnect' : sl.kind === 'text' ? 'Click to give this its own block' : undefined}
+        onPointerDown={(e) => e.stopPropagation()} onClick={() => { if (sl.kind === 'wire' && sl.refs.length) edit((d) => disconnect(d, fnName, n.idx, sl)); else if (sl.kind === 'text') edit((d) => pullOut(d, fnName, n.idx, sl)); }} />
       <span className="label">{sl.label}</span>
       {sl.kind === 'color'
         ? <input type="color" value={hex()} aria-label={sl.label} onChange={(e) => fromHex(e.target.value)} onPointerDown={(e) => e.stopPropagation()} />
@@ -52,6 +53,17 @@ function SlotRow({ n, sl, fnName, lang, edit, wiring }: { n: NodeV; sl: Slot; fn
           : sl.text !== sl.label && <span className={sl.kind === 'wire' ? 'val ref' : 'val'}>{sl.text}</span>}
     </div>
   );
+}
+
+/** A comment you click to edit. Enter or clicking away saves it. */
+export function Note({ text, className, label, editing, onEdit, onSave, style }: { text: string; className: string; label: string; editing: boolean; onEdit: (on: boolean) => void; onSave: (t: string) => void; style?: React.CSSProperties }) {
+  if (editing) return (
+    <textarea className={className} style={style ? { minHeight: 46, ...style } : undefined} autoFocus defaultValue={text} aria-label={label} placeholder="What does this do?" rows={2}
+      onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); } else if (e.key === 'Escape') { e.currentTarget.value = text; e.currentTarget.blur(); } }}
+      onBlur={(e) => { const v = e.currentTarget.value; if (v !== text) onSave(v); onEdit(false); }} />
+  );
+  return text ? <button className={className} style={style} title="Click to edit this comment" onPointerDown={(e) => e.stopPropagation()} onClick={() => onEdit(true)}>{text}</button> : null;
 }
 
 export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | null; locked: boolean; onSel: (key: string | null) => void; edit: Edit; onLayout: (l: Layout) => void; onAdd: (b: Block, at: { x: number; y: number }, wire?: { name: string; type: string }, base?: Layout) => void }) {
@@ -64,6 +76,7 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
   const [moving, setMoving] = useState<{ key: string; x: number; y: number } | null>(null);
   const [wire, setWire] = useState<{ from: string; port: number; name: string; type: string; x: number; y: number } | null>(null);
   const [pick, setPick] = useState<{ sx: number; sy: number; wx: number; wy: number; wire?: { name: string; type: string } } | null>(null);
+  const [noting, setNoting] = useState<string | null>(null);
   const last = useRef({ x: 200, y: 160 });
   const openPick = (cx: number, cy: number, wire?: { name: string; type: string }) => { if (p.locked) return; const b = host.current!.getBoundingClientRect(); const w = world({ clientX: cx, clientY: cy }); setPick({ sx: Math.min(cx - b.left, b.width - 372), sy: Math.min(cy - b.top, b.height - 390), wx: w.x, wy: w.y, wire }); };
   const saved = useMemo(() => { const o: Pos = {}; const pre = fn.name + '/'; for (const [k, v] of Object.entries(p.layout)) if (k.startsWith(pre)) o[k.slice(pre.length)] = v; return o; }, [p.layout, fn.name]);
@@ -137,6 +150,7 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
   };
   const key = (e: React.KeyboardEvent) => {
     if ((e.key === ' ' || e.key === 'Tab') && e.target === host.current) { e.preventDefault(); const b = host.current!.getBoundingClientRect(); openPick(b.left + last.current.x, b.top + last.current.y); return; }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && p.sel && !p.locked) { const n = nodes.find((x) => x.key === p.sel); if (n && n.idx >= 0) { e.preventDefault(); edit((d) => duplicate(d, fn.name, n.idx)); } return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && p.sel && !p.locked) { const n = nodes.find((x) => x.key === p.sel); if (n && n.idx >= 0) { e.preventDefault(); edit((d) => removeNode(d, fn.name, n.idx)); p.onSel(null); } }
   };
 
@@ -158,7 +172,11 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
                 <BlockIcon cat={n.cat} name={n.icon} size={24} /><span className="title">{n.title}</span>
                 {n.kind !== 'in' && n.outs[0] && <span className="out">{n.outs[0].name}</span>}
                 {n.kind !== 'in' && n.outs[0] && <button className="port outp" aria-label={`Drag a wire from ${n.outs[0].name}`} onPointerDown={(e) => dragWire(e, n, 0)} />}
-                {n.idx >= 0 && !p.locked && <button className="del" aria-label={`Delete ${n.title}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => { edit((d) => removeNode(d, fn.name, n.idx)); p.onSel(null); }}><X size={10} weight="bold" /></button>}
+                {n.idx >= 0 && !p.locked && <div className="acts" onPointerDown={(e) => e.stopPropagation()}>
+                  <button aria-label={`Comment on ${n.title}`} title="Comment" onClick={() => { p.onSel(n.key); setNoting(n.key); }}><ChatText size={14} /></button>
+                  {n.kind === 'let' && <button aria-label={`Copy ${n.title}`} title="Copy" onClick={() => edit((d) => duplicate(d, fn.name, n.idx))}><CopySimple size={14} /></button>}
+                  <button aria-label={`Delete ${n.title}`} title="Delete" onClick={() => { edit((d) => removeNode(d, fn.name, n.idx)); p.onSel(null); }}><X size={12} weight="bold" /></button>
+                </div>}
               </div>
               {n.kind === 'in' && n.outs.map((o, i) => (
                 <div className="row outrow" key={o.name}><span className="label">{o.type}</span><span className="val">{o.name}</span>
@@ -166,6 +184,7 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
               ))}
               {n.slots.map((sl) => <SlotRow key={sl.key} n={n} sl={sl} fnName={fn.name} lang={lang} edit={edit} wiring={wire ? wire.type : null} />)}
               {n.raw.length > 0 && <pre className="raw mono">{n.raw.slice(0, 10).join('\n')}</pre>}
+              <Note className="note" text={n.note} label={`Comment on ${n.title}`} editing={noting === n.key} style={n.note ? { height: noteH(n.note) } : undefined} onEdit={(on) => setNoting(on && !p.locked ? n.key : null)} onSave={(t) => edit((d) => setNote(d, fn.name, n.idx, t))} />
             </div>
           );
         })}

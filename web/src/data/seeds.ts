@@ -1,136 +1,608 @@
 // Shaders that ship with the site. Supabase rows are added on top of these.
-export interface Shader { id: string; title: string; author: string; code: string; layout?: Layout }
+import { buffer, image, scene } from './author';
+export interface Shader { id: string; title: string; author: string; code: string; layout?: Layout; tex?: string[]; tutorial?: boolean }
 export type Layout = Record<string, { x: number; y: number }>;
 
-const M = (body: string) => `void mainImage(out vec4 fragColor, in vec2 fragCoord) {\n${body}}\n`;
+export const STARTER = image('', [
+  ['vec2 uv = screenUV(fragCoord)'],
+  ['float light = glow(uv, 0.05)'],
+  ['vec3 col = tint(light, vec3(1.0, 0.6, 0.2))'],
+  ['fragColor = vec4(col, 1.0)'],
+]);
 
-export const STARTER = M(`  vec2 uv = screenUV(fragCoord);
-  float light = glow(uv, 0.05);
-  vec3 col = tint(light, vec3(1.0, 0.6, 0.2));
-  fragColor = vec4(col, 1.0);
-`);
+const by = (id: string, title: string, code: string, tex?: string): Shader => ({ id, title, author: 'shaddy', code, ...(tex ? { tex: [tex, 'noise', 'checker', 'gradient'] } : {}) });
+const UV: [string] = ['vec2 uv = screenUV(fragCoord)'];
+const OUT: [string] = ['fragColor = vec4(col, 1.0)'];
+
+const PIC: [string] = ['vec2 uv = imageUV(fragCoord)'];
+const OWN = 'Put your own video, picture or webcam in Texture 0.';
 
 export const SEEDS: Shader[] = [
-  { id: 'trails', title: 'Light trails', author: 'shaddy', code: `// Buffer A: an extra picture other passes can read as iBufferA.
-void bufferA(out vec4 fragColor, in vec2 fragCoord) {
-  vec2 uv = screenUV(fragCoord);
-  vec2 spot = vec2(0.6 * sin(iTime * 1.3), 0.3 * sin(iTime * 2.1));
-  float light = softGlow(slide(uv, spot), 0.05);
-  vec3 fresh = tint(light, rainbow(iTime * 0.1));
-  vec3 col = trail(iBufferA, fragCoord, fresh, 0.97);
-  fragColor = vec4(col, 1.0);
-}
-
-` + M(`  vec3 lights = readBuffer(iBufferA, fragCoord);
-  vec3 haze = blurBuffer(iBufferA, fragCoord, 14.0);
-  vec3 col = tonemap(lights + haze * 0.6);
-  fragColor = vec4(col, 1.0);
-`) },
-  { id: 'lanterns', title: 'Lantern field', author: 'shaddy', code: `// Your 3D world: how far point p is from the nearest shape.
-float scene(vec3 p) {
-  vec3 q = repeatFloor(p, 5.0);
-  float d = sdSphere(q, 0.4);
-  return d;
-}
-
-` + M(`  vec2 uv = screenUV(fragCoord);
-  vec3 ro = orbit(iTime * 0.15, 9.0, 2.5);
-  vec3 rd = cameraRay(uv, ro, vec3(0.0, 0.0, 0.0), 55.0);
-  float light = glowMarch(ro, rd, 60.0, 0.3);
-  vec3 col = tint(light, vec3(1.0, 0.5, 0.15));
-  vec3 graded = tonemap(col);
-  fragColor = vec4(graded, 1.0);
-`) },
-  { id: 'sunrise', title: 'Sunrise rays', author: 'shaddy', code: M(`  vec2 uv = screenUV(fragCoord);
-  vec2 p = slide(uv, vec2(0.0, -0.2));
-  float rays = lightRays(p, 14.0, 2.0, iTime * 0.5);
-  float sun = glow(p, 0.06);
-  vec3 warm = tint(rays + sun, vec3(1.0, 0.55, 0.2));
-  vec3 dawn = gradient(uv.y + 0.5, vec3(0.25, 0.08, 0.2), vec3(0.02, 0.03, 0.12));
-  vec3 col = tonemap(warm + dawn);
-  fragColor = vec4(col, 1.0);
-`) },
-  { id: 'aurora', title: 'Aurora', author: 'shaddy', code: M(`  vec2 uv = screenUV(fragCoord);
-  float curtain = aurora(uv, iTime);
-  float high = aurora(uv * 1.4 + vec2(0.4, -0.15), iTime * 0.7);
-  vec3 green = tint(curtain, vec3(0.2, 1.0, 0.5));
-  vec3 violet = tint(high, vec3(0.5, 0.2, 1.0));
-  float stars = sparkles(uv, 14.0, iTime);
-  vec3 night = gradient(uv.y + 0.5, vec3(0.0, 0.03, 0.08), vec3(0.0, 0.0, 0.02));
-  vec3 col = night + green + violet + vec3(stars * 0.6);
-  fragColor = vec4(col, 1.0);
-`) },
-  { id: 'neon', title: 'Neon kaleidoscope', author: 'shaddy', code: M(`  vec2 uv = screenUV(fragCoord);
-  vec2 p = kaleidoscope(uv, 6.0);
-  vec2 q = slide(p, vec2(0.25, 0.0));
-  float inner = neonRing(q, 0.15 + 0.05 * sin(iTime), 0.006);
-  float outer = neonRing(uv, 0.32, 0.004);
-  vec3 pink = tint(inner, vec3(1.0, 0.2, 0.6));
-  vec3 blue = tint(outer, vec3(0.2, 0.5, 1.0));
-  vec3 col = tonemap(pink + blue);
-  fragColor = vec4(col, 1.0);
-`) },
-  { id: 'pool', title: 'Pool light', author: 'shaddy', code: M(`  vec2 uv = screenUV(fragCoord);
-  vec2 p = ripple(uv, 0.02, 9.0, iTime);
-  float light = caustics(p, 4.0, iTime);
-  vec3 water = gradient(uv.y + 0.5, vec3(0.0, 0.25, 0.4), vec3(0.0, 0.5, 0.6));
-  vec3 col = water + tint(light, vec3(0.8, 1.0, 0.9));
-  fragColor = vec4(col, 1.0);
-`) },
-  { id: 'studio', title: 'Soft shadow studio', author: 'shaddy', code: `// Your 3D world: how far point p is from the nearest shape.
-float scene(vec3 p) {
-  float ball = sdSphere(move(p, vec3(-1.0, 0.0, 0.0)), 1.0);
-  vec3 q = tumble(move(p, vec3(1.2, 0.1, 0.0)), iTime * 0.6);
-  float donut = sdTorus(q, 0.8, 0.28);
-  float shapes = melt(ball, donut, 0.3);
-  float ground = sdFloor(p, -1.0);
-  return join(shapes, ground);
-}
-
-` + M(`  vec2 uv = screenUV(fragCoord);
-  vec3 ro = handheld(orbit(iTime * 0.2, 6.0, 2.0), iTime, 0.15);
-  vec3 rd = cameraRay(uv, ro, vec3(0.0, -0.2, 0.0), 45.0);
-  float t = raymarch(ro, rd, 0.1, 40.0);
-  vec3 pos = hitPoint(ro, rd, t);
-  vec3 n = normalAt(pos);
-  vec3 sunDir = vec3(0.6, 0.8, 0.4);
-  float sun = sunLight(n, sunDir) * softShadow(pos, sunDir, 10.0);
-  float shade = contactShade(pos, n);
-  vec3 lit = tint(sun, vec3(1.0, 0.85, 0.7)) + tint(shade * 0.25, vec3(0.4, 0.5, 0.8));
-  vec3 col = fog(lit, t, 0.04, vec3(0.5, 0.6, 0.8));
-  vec3 graded = pow(col, vec3(0.4545));
-  fragColor = vec4(graded, 1.0);
-`) },
-  { id: 'tunnel', title: 'Ring tunnel', author: 'shaddy', code: `// Your 3D world: how far point p is from the nearest shape.
-float scene(vec3 p) {
-  vec3 q = vec3(p.x, p.y, mod(p.z, 2.0) - 1.0);
-  float d = sdTorus(q.xzy, 1.5, 0.05);
-  return d;
-}
-
-` + M(`  vec2 uv = tilt(screenUV(fragCoord), sin(iTime * 0.3) * 0.3);
-  vec3 ro = vec3(0.3 * sin(iTime), 0.3 * cos(iTime * 0.7), -iTime * 2.0);
-  vec3 rd = cameraRay(uv, ro, ro + vec3(0.0, 0.0, -1.0), 70.0);
-  float light = glowMarch(ro, rd, 30.0, 0.12);
-  vec3 col = tint(light, rainbow(iTime * 0.05 + light * 0.2));
-  fragColor = vec4(tonemap(col), 1.0);
-`) },
-  { id: 'edge-glow', title: 'Photo: glowing edges', author: 'shaddy', code: M(`  vec2 uv = imageUV(fragCoord);
-  vec3 photo = image(uv);
-  vec3 lines = edges(uv, 4.0);
-  vec3 neonLines = lines * vec3(0.2, 1.0, 0.9);
-  vec3 dim = brightness(grayscale(photo), 0.25);
-  vec3 col = dim + neonLines;
-  fragColor = vec4(col, 1.0);
-`) },
-  { id: 'film', title: 'Photo: old film', author: 'shaddy', code: M(`  vec2 uv = imageUV(fragCoord);
-  vec2 warped = lensWarp(uv, 0.15);
-  vec3 photo = colorSplit(warped, 0.015);
-  vec3 dreamy = photo + bloom(warped, 18.0, 0.55);
-  vec3 toned = duotone(dreamy, vec3(0.08, 0.02, 0.2), vec3(1.0, 0.85, 0.6));
-  vec3 mixed = mix(dreamy, toned, 0.5);
-  vec3 grainy = grain(mixed, fragCoord, 0.08, iTime);
-  vec3 col = vignette(grainy, fragCoord, 1.6);
-  fragColor = vec4(col, 1.0);
-`) },
+  by('ghost-run', 'Ghost run', buffer('A', 'The world around the figure: noise torn outward in rays.', [
+    PIC,
+    ['vec2 torn = burst(uv, vec2(0.5, 0.52), 0.85, iTime)', 'Jagged rays away from the figure.'],
+    ['float rough = fbm(torn + vec2(0.0, iTime * 0.1), 9.0)'],
+    ['float bits = smoothstep(0.52, 0.75, rough)', 'Keep only the brightest scraps.'],
+    ['vec3 col = vec3(bits)'],
+    OUT,
+  ]) + image('A dark figure with a blue halo in a storm of rainbow streaks. ' + OWN, [
+    PIC,
+    ['vec3 storm = zoomStreaks(iBufferA, uv, vec2(0.5, 0.52), 0.75, 1.0)', 'Smears the scraps outward and splits the colours.'],
+    ['vec3 person = sampleTex(iChannel0, uv)'],
+    ['float mask = cutOut(person, 0.4, 0.1)', '1 on the figure.'],
+    ['float halo1 = outlineGlow(iChannel0, uv, 24.0)'],
+    ['vec3 blue = tint(halo1, vec3(0.1, 0.5, 1.0))'],
+    ['vec3 back = storm * 1.5 * (1.0 - mask)'],
+    ['vec3 col = filmic(back + blue * 1.6)'],
+    OUT,
+  ]), 'figure'),
+  by('led-wall', 'LED wall', image('Footage as thousands of tiny lamps. ' + OWN, [
+    PIC,
+    ['vec2 jumpy = glitchBlocks(uv, 60.0, 0.05, iTime)', 'A few squares slip out of place.'],
+    ['vec3 lamps = ledWall(iChannel0, jumpy, 7.0)'],
+    ['float halo1 = outlineGlow(iChannel0, uv, 60.0)'],
+    ['vec3 air = tint(halo1, vec3(0.1, 0.25, 0.4))', 'Light spilling off the wall.'],
+    ['vec3 col = addLight(lamps, air)'],
+    OUT,
+  ]), 'eye'),
+  by('heat-burst', 'Heat burst', buffer('A', 'Tears the noise into rays, then into blocks.', [
+    PIC,
+    ['vec2 blocky = glitchBlocks(uv, 44.0, 0.12, iTime * 0.6)'],
+    ['vec2 torn = burst(blocky, vec2(0.5, 0.5), 0.8, iTime)'],
+    ['float rough = fbm(torn + iTime * 0.04, 5.0)'],
+    ['vec3 col = vec3(rough)'],
+    OUT,
+  ]) + image('Speed lines painted with a broken heat camera. ' + OWN, [
+    PIC,
+    ['vec3 rush = zoomStreaks(iBufferA, uv, vec2(0.5, 0.5), 0.45, 0.0)'],
+    ['float heat1 = smoothstep(0.22, 0.78, rush.r)', 'Spread the values so all the colours get used.'],
+    ['vec3 burning = thermal(heat1)'],
+    ['vec3 person = sampleTex(iChannel0, uv)'],
+    ['float mask = cutOut(person, 0.4, 0.1)'],
+    ['float shine1 = outlineGlow(iChannel0, uv, 30.0)'],
+    ['vec3 lit = burning + tint(shine1, vec3(1.0, 0.7, 0.2))'],
+    ['vec3 col = mix(lit, vec3(0.55, 0.6, 0.65), mask)'],
+    OUT,
+  ]), 'figure'),
+  by('liquid-light', 'Liquid light', image('', [
+    UV,
+    ['vec3 molten = liquidLight(uv, 1.7, iTime)'],
+    ['vec3 rich = filmic(molten)'],
+    ['vec3 col = vignette(rich, fragCoord, 1.2)'],
+    OUT,
+  ])),
+  by('ribbons', 'Woven light', image('', [
+    UV,
+    ['vec2 tilted = rotate(uv, 0.18)'],
+    ['vec3 bands = ribbons(tilted, 12.0, iTime)'],
+    ['vec3 col = filmic(bands * 1.3)'],
+    OUT,
+  ])),
+  by('event-horizon', 'Event horizon', image('Light bends around a dark star.', [
+    UV,
+    ['vec2 leaning = rotate(uv, -0.22)'],
+    ['vec3 hole = blackHole(leaning, 0.15, iTime)'],
+    ['float stars = sparkles(uv, 22.0, iTime * 0.4)'],
+    ['float away = smoothstep(0.2, 0.6, length(uv))', 'No stars in front of the hole.'],
+    ['vec3 sky1 = vec3(stars * away * 0.35)'],
+    ['vec3 col = filmic(hole + sky1)'],
+    OUT,
+  ])),
+  by('neon-tunnel', 'Neon tunnel', image('', [
+    UV,
+    ['float sway = 0.12 * sin(iTime * 0.5)'],
+    ['vec2 drift = slide(uv, vec2(sway, 0.0))'],
+    ['vec3 frames = neonTunnel(drift, 6.0, iTime)'],
+    ['vec3 col = filmic(frames)'],
+    OUT,
+  ])),
+  by('portal', 'Portal', image('Reacts to sound: turn on the microphone under the picture.', [
+    UV,
+    ['float bass = iSound.x * 1.0'],
+    ['float size = 0.34 + bass * 0.04', 'Swells on every beat.'],
+    ['float rings = portal(uv, size, iTime)'],
+    ['float waves = shockRings(uv, 0.5, iTime)'],
+    ['float core = electricOrb(uv, 0.1, iTime)'],
+    ['vec3 orange = tint(rings, vec3(1.0, 0.42, 0.15))'],
+    ['vec3 red = tint(waves * 0.35, vec3(1.0, 0.1, 0.12))'],
+    ['vec3 white = tint(core, vec3(1.0, 0.75, 0.6))'],
+    ['vec3 col = filmic(orange + red + white)'],
+    OUT,
+  ])),
+  by('ribbed-sunset', 'Sunset behind glass', image('Soft colours seen through fluted glass.', [
+    UV,
+    ['vec2 seen = ribbedGlass(uv, 18.0, 0.9)', 'Each rib bends the view a little.'],
+    ['vec3 blobs = colorClouds(seen, iTime)'],
+    ['float ridge = fract(uv.x * 18.0)', 'Position across one rib.'],
+    ['float sheen = pow(ridge, 6.0) * 0.18', 'A thin highlight on every edge.'],
+    ['vec3 lit = blobs + vec3(sheen)'],
+    ['vec3 col = grain(lit, fragCoord, 0.07, iTime)'],
+    OUT,
+  ])),
+  by('shafts', 'Through the ceiling', image('', [
+    UV,
+    ['float beams = lightShafts(uv, 0.45, iTime)'],
+    ['vec3 gold = tint(beams, vec3(1.0, 0.7, 0.42))'],
+    ['vec3 dust = rainbowDust(uv, 45.0, iTime)'],
+    ['vec3 lit = dust * beams * 1.5', 'Dust only shows where light falls.'],
+    ['vec3 room = gradient(uv.y + 0.5, vec3(0.03, 0.015, 0.02), vec3(0.12, 0.05, 0.05))'],
+    ['vec3 col = filmic(gold + lit + room)'],
+    OUT,
+  ])),
+  by('mirror-mesh', 'Mirror mesh', image('A person in the middle of a folding wire landscape. ' + OWN, [
+    PIC,
+    ['vec2 p = screenUV(fragCoord)'],
+    ['float mesh = wireWorld(p, iTime)'],
+    ['float rays = lightRays(p, 40.0, 3.0, iTime * 0.3)'],
+    ['vec3 person = sampleTex(iChannel0, uv)'],
+    ['float mask = cutOut(person, 0.4, 0.1)'],
+    ['float halo1 = outlineGlow(iChannel0, uv, 50.0)'],
+    ['float light = mesh + rays * 0.25 + halo1 * 0.5'],
+    ['float scene1 = mix(light, 0.92, mask)', 'The figure stays solid white.'],
+    ['vec3 white = vec3(scene1)'],
+    ['vec3 col = grain(white, fragCoord, 0.1, iTime)'],
+    OUT,
+  ]), 'figure'),
+  by('inner-storm', 'Inner storm', image('A mandala of lightning, seen only inside a head. ' + OWN, [
+    PIC,
+    ['vec2 p = screenUV(fragCoord)'],
+    ['vec2 wedge = kaleidoscope(p, 8.0)', 'Eight mirrored slices.'],
+    ['float nerves = veins(wedge, 5.0, iTime)'],
+    ['float far = distanceTo(p)'],
+    ['vec3 flesh = gradient(far * 1.6, vec3(0.35, 0.06, 0.05), vec3(0.85, 0.3, 0.3))'],
+    ['vec3 inside = flesh + tint(nerves, vec3(1.0, 0.85, 0.75))'],
+    ['vec3 head = sampleTex(iChannel0, uv)'],
+    ['float mask = cutOut(head, 0.4, 0.05)'],
+    ['vec3 col = mix(vec3(0.98, 0.97, 0.98), inside, mask)', 'White outside, storm inside.'],
+    OUT,
+  ]), 'head'),
+  by('iris', 'Violet iris', buffer('A', 'Grey scraps that drip into glitch bars.', [
+    PIC,
+    ['vec2 slow = uv + vec2(0.0, iTime * 0.02)'],
+    ['float rough = fbm(slow, 34.0)'],
+    ['float bits = smoothstep(0.58, 0.72, rough)'],
+    ['vec3 col = vec3(bits * 0.5)'],
+    OUT,
+  ]) + image('A glowing eye over a wall of pixel-sorted noise.', [
+    PIC,
+    ['vec2 p = screenUV(fragCoord)'],
+    ['vec3 bars = pixelSort(iBufferA, uv, 0.5, 0.2)', 'Bright bits drip downward.'],
+    ['float ring1 = iris(p, 0.27, 0.32, iTime)'],
+    ['float center = softGlow(p, 0.075)', 'A white-hot pupil.'],
+    ['float haze = softGlow(p, 0.4)'],
+    ['vec3 violet = tint(ring1 * 1.7, vec3(0.86, 0.55, 0.95))'],
+    ['vec3 aura = tint(haze * 0.25, vec3(0.6, 0.3, 0.8))'],
+    ['float hidden = circle(p, 0.265)'],
+    ['vec3 wall = bars * 0.55 * (1.0 - hidden)'],
+    ['vec3 col = wall + violet + aura + vec3(center * 1.3)'],
+    OUT,
+  ])),
+  by('red-eye', 'Red eye', image('Crush the shadows, then print what is left in pure red. ' + OWN, [
+    PIC,
+    ['vec3 footage = sampleTex(iChannel0, uv)'],
+    ['vec3 lines = xray(iChannel0, uv, 1.2)', 'Used upside down, it brings out lashes and edges.'],
+    ['vec3 detail = invert(lines)'],
+    ['vec3 mixed = footage * 0.35 + detail * 0.8'],
+    ['vec3 dark = contrast(mixed, 1.5)'],
+    ['vec3 red = oneColor(max(dark, vec3(0.0)), vec3(1.0, 0.05, 0.04))'],
+    ['vec3 shaped = vignette(red, fragCoord, 2.6)'],
+    ['vec3 col = grain(shaped, fragCoord, 0.05, iTime)'],
+    OUT,
+  ]), 'eye'),
+  by('xray', 'X-ray', image(OWN, [
+    PIC,
+    ['vec3 scan = xray(iChannel0, uv, 2.2)', 'Edges at four sizes, stacked up as shadow.'],
+    ['vec3 cold = duotone(scan, vec3(0.03, 0.06, 0.12), vec3(0.96, 0.98, 1.0))'],
+    ['vec3 col = grain(cold, fragCoord, 0.07, iTime)'],
+    OUT,
+  ]), 'photo'),
+  by('blueprint', 'Blueprint and negative', image('One ring, two worlds: blue paper on the left, its negative on the right.', [
+    ['vec2 p = screenUV(fragCoord)'],
+    ['float wobble1 = fbm(p, 2.0) * 0.05', 'So it looks made by hand.'],
+    ['float away = abs(length(p) - 0.33 + wobble1 - 0.025)', 'Distance to the ring.'],
+    ['float ink1 = smoothstep(0.075, 0.015, away)', 'A soft, thick line.'],
+    ['float cloudy = fbm(p + 4.0, 3.0) * 0.18'],
+    ['float shade = ink1 + cloudy'],
+    ['vec3 paper = gradient(shade, vec3(0.75, 0.87, 0.9), vec3(0.03, 0.1, 0.24))'],
+    ['vec3 negative = gradient(shade, vec3(0.16, 0.03, 0.02), vec3(1.0, 0.82, 0.68))'],
+    ['float side = step(0.0, p.x)'],
+    ['vec3 both = mix(paper, negative, side)'],
+    ['float hairs = filmDust(fragCoord, iTime)'],
+    ['vec3 dusty = both + vec3(hairs * 0.3)'],
+    ['vec3 col = grain(dusty, fragCoord, 0.22, iTime)'],
+    OUT,
+  ])),
+  by('passing', 'Passing light', image('A lamp in black air, and dust that breaks its light into colours.', [
+    ['vec2 p = screenUV(fragCoord)'],
+    ['vec2 lamp1 = slide(p, vec2(0.02 * sin(iTime * 0.4), 0.0))'],
+    ['float flare1 = crossFlare(lamp1, 0.03)'],
+    ['vec3 violet = tint(flare1, vec3(0.75, 0.6, 0.95))'],
+    ['vec3 dust = rainbowDust(p, 90.0, iTime)'],
+    ['float wide = exp(-abs(lamp1.y) * 16.0)', 'Dust shows up along the wide streak...'],
+    ['float tall = exp(-abs(lamp1.x) * 16.0)', '...and along the tall one.'],
+    ['vec3 glitter = dust * (wide + tall + 0.12) * 2.5'],
+    ['float smoke = fbm(p + iTime * 0.02, 2.0)'],
+    ['vec3 air = tint(smoke * 0.16, vec3(0.5, 0.4, 0.65))'],
+    ['vec3 col = filmic(violet + glitter + air)'],
+    OUT,
+  ])),
+  by('light-hall', 'Hall of light', image('Columns of light with soft discs floating between them.', [
+    ['vec2 p = screenUV(fragCoord)'],
+    ['float columns = lightHall(p, iTime)'],
+    ['vec2 folded = mirrorAll(p)', 'The hall is the same on both sides.'],
+    ['float discs = bokeh(folded + 0.3, 4.0, iTime)'],
+    ['float edge = smoothstep(0.1, 0.7, abs(p.x))', 'Keep the middle dark.'],
+    ['vec3 warm = tint(columns, vec3(0.95, 0.7, 0.8))'],
+    ['vec3 violet = tint(discs * edge * 0.6, vec3(0.6, 0.3, 0.9))'],
+    ['vec3 dust = rainbowDust(p, 60.0, iTime) * columns'],
+    ['vec3 col = filmic(warm + violet + dust)'],
+    OUT,
+  ])),
+  by('burning-sun', 'Burning sun', image('', [
+    ['vec2 p = screenUV(fragCoord)'],
+    ['vec3 star1 = burningSun(p, 0.33, iTime)'],
+    ['float heat1 = softGlow(p, 0.55)'],
+    ['vec3 air = tint(heat1 * 0.18, vec3(1.0, 0.25, 0.05))'],
+    ['vec3 col = addLight(star1, air)'],
+    OUT,
+  ])),
+  by('one-pen', 'One pen', image('Footage drawn with a single messy line. ' + OWN, [
+    PIC,
+    ['float pen = scribble(iChannel0, uv, 0.95)'],
+    ['vec3 col = gradient(pen, vec3(0.05, 0.05, 0.06), vec3(0.93, 0.94, 0.94))'],
+    OUT,
+  ]), 'photo'),
+  by('motion-study', 'Motion study', image('Blocky rows of ink with measuring marks on the edges. ' + OWN, [
+    PIC,
+    ['vec2 jumpy = glitchBlocks(uv, 30.0, 0.06, iTime * 0.5)'],
+    ['vec3 footage = sampleTex(iChannel0, jumpy)'],
+    ['vec3 inked = rowDither(footage, fragCoord, 9.0, vec3(0.9, 0.84, 0.7), vec3(0.55, 0.12, 0.07))'],
+    ['float marks = motionStudy(iChannel0, uv, 30.0, iTime)'],
+    ['float halo1 = outlineGlow(iChannel0, uv, 12.0)'],
+    ['vec3 edge = tint(halo1 * 0.6, vec3(0.9, 0.25, 0.1))'],
+    ['vec3 col = inked + edge + tint(marks * 0.7, vec3(1.0, 0.85, 0.6))'],
+    OUT,
+  ]), 'photo'),
+  by('symbols', 'Made of symbols', image(OWN, [
+    PIC,
+    ['vec3 signs = symbols(iChannel0, uv, 11.0)'],
+    ['vec3 pale = saturation(signs, 0.35)'],
+    ['vec3 col = pale * vec3(1.0, 0.97, 0.9)'],
+    OUT,
+  ]), 'photo'),
+  by('painter', 'Restless painter', image('The strokes change five times a second. ' + OWN, [
+    PIC,
+    ['vec3 paint1 = brushStrokes(iChannel0, uv, 30.0, iTime)'],
+    ['vec3 bold = contrast(paint1, 1.3)'],
+    ['vec3 col = vignette(bold, fragCoord, 1.2)'],
+    OUT,
+  ]), 'photo'),
+  by('sifted', 'Sifted layers', image('Bright and dark parts slide past each other. ' + OWN, [
+    PIC,
+    ['float swing = sin(iTime * 0.7) * 0.14'],
+    ['vec2 slip = vec2(swing, 0.0)'],
+    ['vec3 layers = sift(iChannel0, uv, slip, 32.0)'],
+    ['vec3 col = saturation(layers, 1.2)'],
+    OUT,
+  ]), 'photo'),
+  by('ink', 'Ink and light', buffer('A', 'Three coloured lights drip into a swirling wind. The last frame is carried along it, so the light smears into ink.', [
+    UV,
+    ['vec2 wind = flow(uv, 2.5, iTime)', 'Which way the ink drifts here.'],
+    ['vec3 old = ink(iBufferA, fragCoord, wind, 3.0, 0.99)', 'The last frame, pushed by the wind.'],
+    ['float t = iTime * 0.7'],
+    ['vec2 path = vec2(0.5 * sin(t), 0.28 * cos(t * 1.3))'],
+    ['float drop = softGlow(uv - path, 0.05)', 'A light wandering around.'],
+    ['float twin = softGlow(uv + path, 0.05)', 'Its mirror image.'],
+    ['vec3 warm = tint(drop, rainbow(t * 0.2))'],
+    ['vec3 cool = tint(twin, rainbow(t * 0.2 + 0.5))'],
+    ['vec3 fresh = addLight(warm, cool)'],
+    ['vec3 col = max(old, fresh)'],
+    OUT,
+  ]) + image('Shows the ink with a soft glow on top.', [
+    ['vec3 sharp = readBuffer(iBufferA, fragCoord)'],
+    ['vec3 haze = blurBuffer(iBufferA, fragCoord, 16.0)'],
+    ['vec3 mixed = sharp * 1.4 + haze * 0.8'],
+    ['vec3 col = filmic(mixed)'],
+    OUT,
+  ])),
+  by('plasma-heart', 'Plasma heart', image('A ball of light with no surface. The ray collects glow the whole way through.', [
+    UV,
+    ['vec3 ro = orbit(iTime * 0.1, 6.0, 0.8)'],
+    ['vec3 rd = cameraRay(uv, ro, vec3(0.0, 0.0, 0.0), 50.0)'],
+    ['vec3 fire = plasmaVolume(ro, rd, 6.0, iTime)', 'More detail means finer folds.'],
+    ['vec3 col = filmic(fire)'],
+    OUT,
+  ])),
+  by('neon-fractal', 'Neon infinity', image('Each layer repeats the space inside the last one, so there is always a smaller ring.', [
+    UV,
+    ['vec2 turned = rotate(uv, iTime * 0.05)'],
+    ['vec3 rings = neonFractal(turned, 4.0, iTime)'],
+    ['vec3 col = filmic(rings)'],
+    OUT,
+  ])),
+  by('chrome-gyroid', 'Chrome sponge', scene('An endless sponge cut down to a ball.', [
+    ['vec3 q = spin(p, iTime * 0.3)'],
+    ['float sponge = sdGyroid(q, 3.2, 0.09)'],
+    ['float ball = sdSphere(p, 1.5)'],
+    ['float d = overlap(sponge, ball)', 'Only where both exist.'],
+    ['return d'],
+  ]) + image('Metal shows only what it reflects: a studio with a warm and a cool lamp.', [
+    UV,
+    ['vec3 ro = orbit(0.4, 4.6, 1.2)'],
+    ['vec3 rd = cameraRay(uv, ro, vec3(0.0, 0.0, 0.0), 45.0)'],
+    ['float t = raymarch(ro, rd, 0.1, 12.0)'],
+    ['float solid = hit(t, 12.0)'],
+    ['vec3 pos = hitPoint(ro, rd, t)'],
+    ['vec3 n = normalAt(pos)'],
+    ['vec3 bounce = mirror(rd, n)'],
+    ['vec3 room = studioLights(bounce, vec3(1.0, 0.45, 0.2), vec3(0.35, 0.45, 1.0))'],
+    ['vec3 film = iridescence(n, rd, 460.0)', 'A thin oily layer on the metal.'],
+    ['float shade = contactShade(pos, n)', 'Darkens the holes.'],
+    ['vec3 metal = room * (0.6 + film) * shade'],
+    ['vec3 col = filmic(metal * solid)'],
+    OUT,
+  ])),
+  by('laser-show', 'Laser show', image('Turn on the microphone under the preview and play some music.', [
+    UV,
+    ['vec2 stage = slide(uv, vec2(0.0, -0.5))', 'Lasers start at the bottom.'],
+    ['float bass = iSound.x * 1.0', 'Jumps with the low notes.'],
+    ['float treble = iSound.z * 1.0', 'Jumps with the high notes.'],
+    ['float beams = laserFan(stage, 9.0, 1.9, iTime)'],
+    ['vec3 color = rainbow(iTime * 0.08 + uv.x * 0.3)'],
+    ['vec3 lasers = tint(beams, color)'],
+    ['float smoke = fbm(uv + iTime * 0.04, 3.0)', 'Haze that catches the light.'],
+    ['vec3 lit = lasers * (0.3 + smoke * 1.4)'],
+    ['float flash = softGlow(stage, 0.5)'],
+    ['vec3 kick = tint(flash * bass, vec3(1.0, 0.2, 0.25))', 'A red flash on every beat.'],
+    ['vec3 spark = tint(sparkles(uv, 16.0, iTime) * treble, vec3(1.0, 0.9, 0.8))'],
+    ['vec3 col = filmic(lit + kick + spark)'],
+    OUT,
+  ])),
+  by('soap', 'Soap film', image('Colour from thickness alone: no paint, just light waves cancelling inside a thin film.', [
+    UV,
+    ['vec2 wind = flow(uv, 1.6, iTime * 0.8)'],
+    ['vec2 moved = uv + wind * 0.12', 'Stretch the film along the swirls.'],
+    ['float lumps = fbm(moved, 2.0)'],
+    ['float thick = 240.0 + 230.0 * lumps', 'Film thickness in nanometres.'],
+    ['vec3 film = thinFilm(0.95, thick)'],
+    ['vec3 toned = saturation(film, 0.6)'],
+    ['vec3 col = vignette(toned, fragCoord, 1.4)'],
+    OUT,
+  ])),
+  by('silk', 'Red silk', image('', [
+    UV,
+    ['float folds = silk(uv, 3.0, iTime)', 'Bright where the cloth faces us.'],
+    ['float back = silk(uv + 0.4, 2.1, iTime * 0.8)', 'A second layer behind.'],
+    ['vec3 front = tint(folds, vec3(1.0, 0.35, 0.22))'],
+    ['vec3 rear = tint(back, vec3(0.5, 0.04, 0.1))'],
+    ['vec3 cloth = addLight(front, rear)'],
+    ['vec3 col = grain(cloth, fragCoord, 0.04, iTime)'],
+    OUT,
+  ])),
+  by('coral', 'Living coral', buffer('A', 'One step of growth per frame. Change feed and kill by tiny amounts to get spots, worms or mazes.', [
+    ['vec3 cells1 = livingPattern(iBufferA, fragCoord, 0.055, 0.062)'],
+    ['fragColor = vec4(cells1, 1.0)'],
+  ]) + image('Treats the pattern as a height and lights it from the side.', [
+    ['vec2 side = vec2(1.5, 1.5)'],
+    ['vec3 here = readBuffer(iBufferA, fragCoord)'],
+    ['vec3 there = readBuffer(iBufferA, fragCoord + side)', 'The same pattern, one step toward the light.'],
+    ['float slope = (here.g - there.g) * 5.0', 'Uphill is bright, downhill is dark.'],
+    ['float height = smoothstep(0.05, 0.35, here.g)'],
+    ['vec3 base = gradient(height, vec3(0.16, 0.02, 0.05), vec3(0.95, 0.42, 0.25))'],
+    ['vec3 col = base + vec3(slope * 0.5)'],
+    OUT,
+  ])),
+  by('bulb', 'Fractal bulb', scene('A shape with detail at every size. No two bumps are the same.', [
+    ['vec3 q = spin(p, iTime * 0.15)'],
+    ['float power = 7.0 + sin(iTime * 0.2)', 'Slowly changes the shape.'],
+    ['float d = sdBulb(q, power)'],
+    ['return d'],
+  ]) + image('Lit by one warm lamp, with a cool glow around the rim.', [
+    UV,
+    ['vec3 ro = orbit(0.5, 3.0, 0.9)'],
+    ['vec3 rd = cameraRay(uv, ro, vec3(0.0, 0.0, 0.0), 45.0)'],
+    ['float t = raymarch(ro, rd, 0.1, 8.0)'],
+    ['float solid = hit(t, 8.0)'],
+    ['vec3 pos = hitPoint(ro, rd, t)'],
+    ['vec3 n = normalAt(pos)'],
+    ['float shade = contactShade(pos, n)', 'Darkens the cracks, which shows off the detail.'],
+    ['float facing = sunLight(n, vec3(0.8, 0.7, 0.4))'],
+    ['float edge = rim(n, rd, 3.0)'],
+    ['vec3 warm = tint(facing * shade, vec3(1.0, 0.5, 0.28))'],
+    ['vec3 cool = tint(edge * 0.5, vec3(0.7, 0.2, 0.3))'],
+    ['vec3 body = warm + cool + tint(shade * 0.1, vec3(0.6, 0.4, 0.5))'],
+    ['float halo1 = softGlow(uv, 0.5)'],
+    ['vec3 air = tint(halo1 * 0.12, vec3(1.0, 0.25, 0.2))'],
+    ['vec3 lit = body * solid * 1.6 + air'],
+    ['vec3 col = filmic(lit)'],
+    OUT,
+  ])),
+  by('warp', 'Warp speed', image('', [
+    UV,
+    ['float streaks = warpSpeed(uv, 180.0, iTime)'],
+    ['float far = distanceTo(uv)'],
+    ['vec3 tones = gradient(far, vec3(1.0, 0.95, 0.9), vec3(0.45, 0.6, 1.0))', 'Bluer toward the edges.'],
+    ['vec3 lines = streaks * tones'],
+    ['float core = glow(uv, 0.02)'],
+    ['vec3 middle = tint(core, vec3(0.7, 0.8, 1.0))'],
+    ['vec3 col = filmic(lines + middle)'],
+    OUT,
+  ])),
+  by('screen-in-screen', 'Endless mirror', buffer('A', 'The last frame, slightly bigger and turned. Like pointing a camera at its own screen.', [
+    UV,
+    ['vec3 old = videoFeedback(iBufferA, fragCoord, 1.04, 0.05, 0.94)'],
+    ['vec2 spun = rotate(uv, iTime * 0.6)'],
+    ['vec2 corner = kaleidoscope(spun, 4.0)'],
+    ['float shape = segment(corner, vec2(0.0, 0.0), vec2(0.3, 0.12), 0.002)', 'A thin cross of light.'],
+    ['vec3 fresh = tint(shape, rainbow(iTime * 0.12))'],
+    ['vec3 col = max(old, fresh)'],
+    OUT,
+  ]) + image('', [
+    ['vec3 sharp = readBuffer(iBufferA, fragCoord)'],
+    ['vec3 rays = bufferRays(iBufferA, fragCoord, vec2(0.5, 0.5), 0.8)', 'Light streaming out of the middle.'],
+    ['vec3 col = filmic(sharp + rays * 0.6)'],
+    OUT,
+  ])),
+  by('stage', 'Three spotlights', scene('A ball on a stage.', [
+    ['float ball = sdSphere(p, 0.7)'],
+    ['float ground = sdFloor(p, -0.7)'],
+    ['float d = join(ball, ground)'],
+    ['return d'],
+  ]) + image('Beams you can see, because the air is dusty.', [
+    UV,
+    ['vec3 ro = orbit(iTime * 0.1, 7.0, 1.6)'],
+    ['vec3 rd = cameraRay(uv, ro, vec3(0.0, 0.9, 0.0), 50.0)'],
+    ['float t = raymarch(ro, rd, 0.1, 30.0)'],
+    ['float sway = sin(iTime * 0.8) * 0.3'],
+    ['float a = stageBeam(ro, rd, t, vec3(-3.0, 5.0, 0.0), vec3(0.6 + sway, -1.0, 0.0), 0.17)', 'Left lamp.'],
+    ['float b = stageBeam(ro, rd, t, vec3(3.0, 5.0, 0.0), vec3(-0.6 + sway, -1.0, 0.0), 0.17)', 'Right lamp.'],
+    ['float c = stageBeam(ro, rd, t, vec3(0.0, 5.5, -1.0), vec3(sway, -1.0, 0.2), 0.17)', 'Back lamp.'],
+    ['vec3 red = tint(a, vec3(1.0, 0.2, 0.15))'],
+    ['vec3 gold = tint(b, vec3(1.0, 0.65, 0.25))'],
+    ['vec3 white = tint(c, vec3(0.9, 0.9, 1.0))'],
+    ['vec3 beams = red + gold + white'],
+    ['vec3 pos = hitPoint(ro, rd, t)'],
+    ['vec3 n = normalAt(pos)'],
+    ['float floorLight = lamp(pos, n, vec3(0.0, 4.0, 1.0), 5.0)'],
+    ['vec3 body = tint(floorLight * hit(t, 30.0), vec3(0.5, 0.35, 0.3))'],
+    ['vec3 col = filmic(beams * 2.0 + body)'],
+    OUT,
+  ])),
+  by('campfire', 'Campfire', image('', [
+    UV,
+    ['float fire = flame(uv, iTime)'],
+    ['vec3 burning = heat(fire * 1.1)', 'Weak flame is red, strong flame is white.'],
+    ['vec2 base = slide(uv, vec2(0.0, -0.3))'],
+    ['float warmth = softGlow(base, 0.6)'],
+    ['float wobble1 = flicker(iTime, 0.25)'],
+    ['vec3 room = tint(warmth * wobble1 * 0.4, vec3(1.0, 0.35, 0.1))', 'Light falling on the night around it.'],
+    ['float bits = swarm(uv * vec2(1.4, 0.9), 30.0, 0.0006, iTime * 1.5)'],
+    ['vec3 embers = tint(bits, vec3(1.0, 0.5, 0.2))'],
+    ['vec3 col = burning + room + embers'],
+    OUT,
+  ])),
+  by('prism', 'Prism', image('White light goes in, the rainbow comes out.', [
+    UV,
+    ['vec2 glass = vec2(-0.12, 0.0)', 'Where the light meets the glass.'],
+    ['vec3 fan = prism(uv - glass, -0.15, 0.42)', 'Each colour bends by a different amount.'],
+    ['float beam = segment(uv, vec2(-1.0, -0.22), glass, 0.003)', 'The white ray going in.'],
+    ['float a = neonLine(uv, vec2(-0.32, -0.24), vec2(0.0, 0.26), 0.0012)'],
+    ['float b = neonLine(uv, vec2(0.0, 0.26), vec2(0.32, -0.24), 0.0012)'],
+    ['float c = neonLine(uv, vec2(0.32, -0.24), vec2(-0.32, -0.24), 0.0012)'],
+    ['float edges1 = a + b + c', 'The three sides of the glass.'],
+    ['vec3 glassy = tint(edges1, vec3(0.8, 0.88, 1.0))'],
+    ['vec3 col = filmic(fan * 0.8 + vec3(beam) + glassy)'],
+    OUT,
+  ])),
+  by('lanterns', 'Lantern field', scene('One small ball, repeated across the ground forever.', [
+    ['vec3 q = repeatFloor(p, 5.0)'],
+    ['float d = sdSphere(q, 0.4)'],
+    ['return d'],
+  ]) + image('', [
+    UV,
+    ['vec3 ro = orbit(iTime * 0.15, 9.0, 2.5)'],
+    ['vec3 rd = cameraRay(uv, ro, vec3(0.0, 0.0, 0.0), 55.0)'],
+    ['float light = glowMarch(ro, rd, 60.0, 0.3)', 'Collects light each time the ray passes near a lantern.'],
+    ['vec3 warm = tint(light, vec3(1.0, 0.5, 0.15))'],
+    ['vec3 col = tonemap(warm)'],
+    OUT,
+  ])),
+  by('sunrise', 'Sunrise rays', image('', [
+    UV,
+    ['vec2 p = slide(uv, vec2(0.0, -0.2))', 'The sun sits below the middle.'],
+    ['float rays = lightRays(p, 14.0, 2.0, iTime * 0.5)'],
+    ['float sun = glow(p, 0.06)'],
+    ['float height = uv.y + 0.5'],
+    ['vec3 warm = tint(rays + sun, vec3(1.0, 0.55, 0.2))'],
+    ['vec3 dawn = gradient(height, vec3(0.25, 0.08, 0.2), vec3(0.02, 0.03, 0.12))', 'The sky, darker higher up.'],
+    ['vec3 col = tonemap(warm + dawn)'],
+    OUT,
+  ])),
+  by('aurora', 'Aurora', image('', [
+    UV,
+    ['vec2 shifted = uv * 1.4 + vec2(0.4, -0.15)', 'A second curtain, higher and further left.'],
+    ['float curtain = aurora(uv, iTime)'],
+    ['float high = aurora(shifted, iTime * 0.7)'],
+    ['float height = uv.y + 0.5'],
+    ['vec3 green = tint(curtain, vec3(0.2, 1.0, 0.5))'],
+    ['vec3 violet = tint(high, vec3(0.5, 0.2, 1.0))'],
+    ['vec3 night = gradient(height, vec3(0.0, 0.03, 0.08), vec3(0.0, 0.0, 0.02))'],
+    ['float stars = sparkles(uv, 14.0, iTime)'],
+    ['vec3 lights = green + violet + vec3(stars * 0.6)'],
+    ['vec3 col = addLight(night, lights)'],
+    OUT,
+  ])),
+  by('neon', 'Neon kaleidoscope', image('', [
+    UV,
+    ['vec2 wedge = kaleidoscope(uv, 6.0)', 'One slice, mirrored six times.'],
+    ['vec2 q = slide(wedge, vec2(0.25, 0.0))'],
+    ['float size = 0.15 + 0.05 * sin(iTime)'],
+    ['float inner = neonRing(q, size, 0.006)'],
+    ['float outer = neonRing(uv, 0.32, 0.004)'],
+    ['vec3 pink = tint(inner, vec3(1.0, 0.2, 0.6))'],
+    ['vec3 blue = tint(outer, vec3(0.2, 0.5, 1.0))'],
+    ['vec3 col = tonemap(pink + blue)'],
+    OUT,
+  ])),
+  by('pool', 'Pool light', image('', [
+    UV,
+    ['vec2 wavy = ripple(uv, 0.02, 9.0, iTime)'],
+    ['float light = caustics(wavy, 4.0, iTime)'],
+    ['float height = uv.y + 0.5'],
+    ['vec3 water = gradient(height, vec3(0.0, 0.25, 0.4), vec3(0.0, 0.5, 0.6))'],
+    ['vec3 shine1 = tint(light, vec3(0.8, 1.0, 0.9))'],
+    ['vec3 col = addLight(water, shine1)'],
+    OUT,
+  ])),
+  by('studio', 'Soft shadow studio', scene('A ball and a donut, softly joined, on a floor.', [
+    ['vec3 left = move(p, vec3(-1.0, 0.0, 0.0))'],
+    ['float ball = sdSphere(left, 1.0)'],
+    ['vec3 right = move(p, vec3(1.2, 0.1, 0.0))'],
+    ['vec3 rolling = tumble(right, iTime * 0.6)'],
+    ['float donut = sdTorus(rolling, 0.8, 0.28)'],
+    ['float shapes = melt(ball, donut, 0.3)'],
+    ['float ground = sdFloor(p, -1.0)'],
+    ['float d = join(shapes, ground)'],
+    ['return d'],
+  ]) + image('', [
+    UV,
+    ['vec3 path = orbit(iTime * 0.2, 6.0, 2.0)'],
+    ['vec3 ro = handheld(path, iTime, 0.15)', 'A slightly shaky camera.'],
+    ['vec3 rd = cameraRay(uv, ro, vec3(0.0, -0.2, 0.0), 45.0)'],
+    ['float t = raymarch(ro, rd, 0.1, 40.0)'],
+    ['vec3 pos = hitPoint(ro, rd, t)'],
+    ['vec3 n = normalAt(pos)'],
+    ['vec3 sunDir = vec3(0.6, 0.8, 0.4)'],
+    ['float facing = sunLight(n, sunDir)'],
+    ['float shadow = softShadow(pos, sunDir, 10.0)'],
+    ['float corner = contactShade(pos, n)'],
+    ['vec3 warm = tint(facing * shadow, vec3(1.0, 0.85, 0.7))'],
+    ['vec3 cool = tint(corner * 0.25, vec3(0.4, 0.5, 0.8))'],
+    ['vec3 lit = addLight(warm, cool)'],
+    ['vec3 hazy = fog(lit, t, 0.04, vec3(0.5, 0.6, 0.8))'],
+    ['vec3 col = pow(hazy, vec3(0.4545))'],
+    OUT,
+  ])),
+  by('edge-glow', 'Photo: glowing edges', image('Load your own picture under Textures.', [
+    ['vec2 uv = imageUV(fragCoord)'],
+    ['vec3 photo = image(uv)'],
+    ['vec3 lines = edges(uv, 4.0)'],
+    ['vec3 neon = lines * vec3(1.0, 0.45, 0.2)'],
+    ['vec3 gray = grayscale(photo)'],
+    ['vec3 dim = brightness(gray, 0.25)'],
+    ['vec3 col = addLight(dim, neon)'],
+    OUT,
+  ])),
+  by('film', 'Photo: old film', image('Load your own picture under Textures.', [
+    ['vec2 uv = imageUV(fragCoord)'],
+    ['vec2 warped = lensWarp(uv, 0.15)', 'A cheap, bulging lens.'],
+    ['vec3 photo = colorSplit(warped, 0.015)'],
+    ['vec3 beams = godRays(warped, vec2(0.68, 0.42), 1.0)', 'Light streaming from the sun.'],
+    ['vec3 dreamy = addLight(photo, beams)'],
+    ['vec3 toned = duotone(dreamy, vec3(0.08, 0.02, 0.2), vec3(1.0, 0.85, 0.6))'],
+    ['vec3 mixed = mix(dreamy, toned, 0.5)'],
+    ['vec3 grainy = grain(mixed, fragCoord, 0.08, iTime)'],
+    ['vec3 col = vignette(grainy, fragCoord, 1.6)'],
+    OUT,
+  ])),
 ];

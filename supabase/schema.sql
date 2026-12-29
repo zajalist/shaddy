@@ -7,9 +7,12 @@ create table if not exists public.shaders (
   author text not null default 'shaddy',
   code text not null,               -- canonical GLSL; the graph and the HLSL are derived from it
   layout jsonb not null default '{}', -- node positions only
+  tex jsonb,                         -- which built-in texture each of the four slots starts with
   published boolean not null default true,
   created_at timestamptz not null default now()
 );
+
+alter table public.shaders add column if not exists tex jsonb;
 
 create table if not exists public.owners (
   user_id uuid primary key references auth.users (id) on delete cascade

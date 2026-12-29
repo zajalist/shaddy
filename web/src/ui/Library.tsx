@@ -17,19 +17,21 @@ function Card({ s, delay }: { s: Shader; delay: number }) {
   useEffect(() => {
     let src: ReturnType<typeof assemble>['passes']; try { src = assemble(parse(s.code).doc).passes; } catch { setBad(true); return; }
     let raf = 0; let hover = false; const t0 = performance.now();
-    const frame = () => { renderThumb(src, ref.current!, 3 + (performance.now() - t0) / 1000); if (hover) raf = requestAnimationFrame(frame); };
-    const first = setTimeout(() => { if (renderThumb(src, ref.current!, 3)) setBad(true); }, delay);
+    const frame = () => { renderThumb(src, ref.current!, 3 + (performance.now() - t0) / 1000, s.tex); if (hover) raf = requestAnimationFrame(frame); };
+    let first = 0;
+    const seen = new IntersectionObserver((e) => { if (!e.some((x) => x.isIntersecting)) return; seen.disconnect(); first = window.setTimeout(() => { if (renderThumb(src, ref.current!, 3, s.tex)) setBad(true); }, delay); }, { rootMargin: '200px' });
+    seen.observe(ref.current!);
     const el = ref.current!.parentElement!;
     const on = () => { hover = true; cancelAnimationFrame(raf); frame(); };
     const off = () => { hover = false; };
     el.addEventListener('pointerenter', on); el.addEventListener('pointerleave', off);
-    return () => { clearTimeout(first); cancelAnimationFrame(raf); el.removeEventListener('pointerenter', on); el.removeEventListener('pointerleave', off); };
+    return () => { seen.disconnect(); clearTimeout(first); cancelAnimationFrame(raf); el.removeEventListener('pointerenter', on); el.removeEventListener('pointerleave', off); };
   }, [s.code]);
   return (
     <Link to={`/s/${s.id}`} className="card">
       <canvas ref={ref} width={480} height={270} aria-hidden="true" />
       <span className="card-title">{s.title}</span>
-      <span className="card-by">{bad ? 'could not render' : [s.author !== 'shaddy' && s.author, count(s.code)].filter(Boolean).join(', ')}</span>
+      <span className="card-by">{bad ? 'could not render' : s.tutorial ? 'Tutorial' : [s.author !== 'shaddy' && s.author, count(s.code)].filter(Boolean).join(', ')}</span>
     </Link>
   );
 }
@@ -74,7 +76,7 @@ export function Library() {
       </header>
       <main className="grid">
         <h1 className="grid-title">Library</h1>
-        {list?.map((s, i) => <Card key={s.id} s={s} delay={i * 60} />)}
+        {list?.map((s, i) => <Card key={s.id} s={s} delay={(i % 12) * 30} />)}
       </main>
       <footer className="foot dim"><Owner /></footer>
     </div>

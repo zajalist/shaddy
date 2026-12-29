@@ -16,7 +16,11 @@ function used(doc: Doc): { blocks: string[]; scene: boolean } {
     need.add(n); DEPS.get(n)!.forEach(visit);
   };
   idents(doc).forEach(visit);
-  return { blocks: BLOCKS.filter((b) => need.has(b.name)).map((b) => b.name), scene };
+  // Definitions must come before their uses, wherever a block sits in the palette.
+  const blocks: string[] = [];
+  const place = (n: string) => { if (blocks.includes(n) || !need.has(n)) return; DEPS.get(n)!.forEach(place); blocks.push(n); };
+  BLOCKS.forEach((b) => place(b.name));
+  return { blocks, scene };
 }
 
 const DEFAULT_SCENE = 'float scene(vec3 p) { return length(p) - 1.0; }';
@@ -28,6 +32,7 @@ uniform vec3 iResolution;
 uniform float iTime;
 uniform vec4 iMouse;
 uniform int iFrame;
+uniform vec4 iSound;
 uniform sampler2D iChannel0;
 uniform sampler2D iChannel1;
 uniform sampler2D iChannel2;
@@ -65,6 +70,7 @@ float3 iResolution;
 float iTime;
 float4 iMouse;
 int iFrame;
+float4 iSound; // bass, mids, treble, loudness, each 0 to 1
 sampler2D iChannel0, iChannel1, iChannel2, iChannel3;
 sampler2D iBufferA, iBufferB, iBufferC, iBufferD; // render bufferA..D into these before the image
 float mod(float x, float y) { return x - y * floor(x / y); }

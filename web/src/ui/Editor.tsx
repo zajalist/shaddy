@@ -2,19 +2,20 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, go } from '../main';
 import { parse, print, fns, SyntaxErr, type Doc, type Lang, type Spans } from '../lang/lang';
 import { assemble, exportSource } from '../lang/build';
-import { addBlock, addBuffer, nodeKey, setSlot } from '../lang/graph';
+import { addBlock, addBuffer, nodeKey, noteText, setNote, setSlot, shuffle } from '../lang/graph';
 import type { Block } from '../lang/stdlib';
-import { BUILTIN_TEX, DEFAULT_TEX, builtinTexture, type GLError } from '../gl/renderer';
+import { BUILTIN_TEX, DEFAULT_TEX, builtinTexture, type GLError, type Media } from '../gl/renderer';
 import { STARTER, type Layout } from '../data/seeds';
 import { clearDraft, decodeShare, encodeShare, getShader, loadDraft, loadTexture, publish, saveDraft, saveTexture, supabase, unpublish } from '../data/store';
 import { Button, Popover, SegmentedControl } from '@radix-ui/themes';
-import { ArrowCounterClockwise, Check, Warning, DownloadSimple, ImageSquare, LinkSimple, Plus, UploadSimple, Trash } from '@phosphor-icons/react';
-import { Graph } from './Graph';
+import { ArrowCounterClockwise, ArrowUUpLeft, ArrowUUpRight, ChatText, Check, Warning, DownloadSimple, ImageSquare, LinkSimple, Plus, UploadSimple, Trash } from '@phosphor-icons/react';
+import { Graph, Note } from './Graph';
 import { Palette, remember } from './Blocks';
 import { Logo } from './Icon';
 import { Code } from './Code';
 import { Preview } from './Preview';
 
+const stopMedia = (m: Media | null) => { if (m instanceof HTMLVideoElement) { m.pause(); (m.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop()); } };
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'shader';
 
 export function Editor({ id }: { id: string | null }) {
@@ -30,11 +31,11 @@ export function Editor({ id }: { id: string | null }) {
   const [glErr, setGlErr] = useState<GLError | null>(null);
   const [toast, setToast] = useState('');
   const [tex, setTex] = useState<string[]>(DEFAULT_TEX);
-  const [files, setFiles] = useState<(HTMLImageElement | null)[]>([null, null, null, null]);
+  const [files, setFiles] = useState<(Media | null)[]>([null, null, null, null]);
   const [right, setRight] = useState(() => +(localStorage.getItem('shaddy:right') ?? 0) || 440);
   const [owner, setOwner] = useState(false);
   const [hasDraft, setHasDraft] = useState(false);
-  const base = useRef<{ title: string; code: string; layout: Layout } | null>(null);
+  const base = useRef<{ title: string; code: string; layout: Layout; tex?: string[] } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -42,9 +43,9 @@ export function Editor({ id }: { id: string | null }) {
       const shared = location.hash.startsWith('#c=') ? decodeShare(location.hash.slice(3)) : null;
       const s = id ? await getShader(id) : null;
       if (!live) return;
-      if (s) base.current = { title: s.title, code: s.code, layout: s.layout ?? {} };
+      if (s) base.current = { title: s.title, code: s.code, layout: s.layout ?? {}, tex: s.tex };
       const d: { title: string; code: string; layout: Layout; tex?: string[] } | null = shared ?? loadDraft(store) ?? base.current;
-      if (d) { setTitle(d.title); setCode(d.code); setLayout(d.layout ?? {}); if (d.tex) setTex(d.tex); }
+      if (d) { setTitle(d.title); setCode(d.code); setLayout(d.layout ?? {}); if (d.tex) setTex(d.tex.map((t, i) => (t === 'webcam' ? DEFAULT_TEX[i]! : t))); }
       (d?.tex ?? []).forEach(async (t, i) => { if (t !== 'file') return; const blob = await loadTexture(store, i); if (blob && live) showFile(i, blob); });
       setHasDraft(!!loadDraft(store)); setReady(true);
     })();
@@ -52,10 +53,23 @@ export function Editor({ id }: { id: string | null }) {
     return () => { live = false; };
   }, [id]);
 
-  const showFile = (i: number, blob: Blob) => { const img = new Image(); img.onload = () => setFiles((f) => f.map((x, j) => (j === i ? img : x))); img.src = URL.createObjectURL(blob); };
-  const textures = useMemo(() => tex.map((t, i) => (t === 'file' ? files[i] ?? null : builtinTexture(t))), [tex, files]);
+  const setMedia = (i: number, m: Media | null) => setFiles((f) => f.map((x, j) => { if (j !== i) return x; stopMedia(x); return m; }));
+  const showFile = (i: number, blob: Blob) => {
+    const src = URL.createObjectURL(blob);
+    if (blob.type.startsWith('video/')) { const v = document.createElement('video'); v.muted = v.loop = v.playsInline = true; v.src = src; void v.play().catch(() => undefined); setMedia(i, v); }
+    else { const img = new Image(); img.onload = () => setMedia(i, img); img.src = src; }
+  };
+  const webcam = async (i: number) => {
+    try {
+      const v = document.createElement('video'); v.muted = v.playsInline = true;
+      v.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } }); await v.play(); setMedia(i, v); setChannel(i, 'webcam');
+    } catch { setToast('The camera is blocked. Allow it in your browser to use it here.'); }
+  };
+  const openFiles = useRef(files); openFiles.current = files;
+  useEffect(() => () => openFiles.current.forEach(stopMedia), []);
+  const textures = useMemo(() => tex.map((t, i) => (t === 'file' || t === 'webcam' ? files[i] ?? null : builtinTexture(t))), [tex, files]);
   const setChannel = (i: number, v: string) => setTex((t) => t.map((x, j) => (j === i ? v : x)));
-  const importTexture = (i: number, e: React.ChangeEvent<HTMLInputElement>) => { const f = e.target.files?.[0]; if (!f) return; saveTexture(store, i, f); showFile(i, f); setChannel(i, 'file'); };
+const takeFile = (i: number, f: File | undefined) => { if (!f || !/^(image|video)\//.test(f.type)) return; void saveTexture(store, i, f); showFile(i, f); setChannel(i, 'file'); };
 
   // code -> graph. The last program that parsed stays on screen while you type.
   const parsed = useMemo(() => { try { return { ...parse(code, lang), err: null as SyntaxErr | null }; } catch (e) { return { doc: null, spans: null, err: e as SyntaxErr }; } }, [code, lang]);
@@ -72,7 +86,7 @@ export function Editor({ id }: { id: string | null }) {
     const glsl = print(parsed.doc, 'glsl').text;
     const b = base.current;
     const t = setTimeout(() => {
-      const sameTex = tex.join() === DEFAULT_TEX.join();
+      const sameTex = tex.join() === (b?.tex ?? DEFAULT_TEX).join();
       if (b && b.code === glsl && b.title === title && !Object.keys(layout).length && sameTex) return;
       if (!b && glsl === STARTER && title === 'Untitled' && sameTex) return;
       saveDraft(store, { title, code: glsl, layout, tex }); setHasDraft(true);
@@ -105,6 +119,38 @@ export function Editor({ id }: { id: string | null }) {
     setCode(print(parsed.doc, L).text); setLang(L);
   };
 
+  // One undo history for both sides. Quick runs of edits (a slider drag, typing) count as one step.
+  const past = useRef<string[]>([]); const future = useRef<string[]>([]); const lastCode = useRef<string | null>(null); const lastAt = useRef(0); const jump = useRef(false); const typed = useRef(false);
+  const [, bump] = useState(0);
+  useEffect(() => {
+    if (!ready) return;
+    const now = Date.now(); const prev = lastCode.current; lastCode.current = code;
+    if (jump.current) { jump.current = false; return; }
+    if (prev === null || prev === code) return;
+    // Typing and slider drags merge; every other graph edit is its own step.
+    const still = typed.current || (prev.length < 20000 && prev.replace(/[\d.-]+/g, '0') === code.replace(/[\d.-]+/g, '0')); typed.current = false;
+    if (!still || now - lastAt.current > 500 || !past.current.length) past.current = [...past.current.slice(-199), prev];
+    lastAt.current = now; future.current = []; bump((n) => n + 1);
+  }, [code, ready]);
+  const step = (from: { current: string[] }, to: { current: string[] }) => {
+    const c = from.current.pop(); if (c === undefined) return;
+    to.current.push(code); jump.current = true; lastAt.current = 0;
+    if (/\bfloat[234]\b/.test(c) !== /\bvec[234]\b/.test(c)) setLang(/\bfloat[234]\b/.test(c) ? 'hlsl' : 'glsl');
+    setCode(c); bump((n) => n + 1);
+  };
+  const undo = () => step(past, future); const redo = () => step(future, past);
+  const keys = useRef({ undo, redo }); keys.current = { undo, redo };
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || (e.target as HTMLElement).tagName === 'INPUT') return;
+      const k = e.key.toLowerCase(); if (k !== 'z' && k !== 'y') return;
+      e.preventDefault(); e.stopPropagation(); if (k === 'y' || e.shiftKey) keys.current.redo(); else keys.current.undo();
+    };
+    addEventListener('keydown', f, true); return () => removeEventListener('keydown', f, true);
+  }, []);
+
+  const [noting, setNoting] = useState(false);
+
   // selection linking
   const selStmt = fn && sel ? fn.body.find((_, i) => nodeKey(fn.body, i) === sel) : undefined;
   const selRange = parsed.doc && selStmt ? spans.get(selStmt) ?? null : null;
@@ -129,9 +175,11 @@ export function Editor({ id }: { id: string | null }) {
   }, [glErr, parsed, built]);
   const status = parsed.err ? `Code: ${parsed.err.message}` : glErr ? `Shader: ${glErr.msg}` : '';
 
+  // Your own files and camera never leave the browser, so others get a built-in picture in that slot.
+  const publicTex = tex.map((t, i) => (t === 'file' || t === 'webcam' ? (base.current?.tex ?? DEFAULT_TEX)[i]! : t));
   const share = async () => {
     if (!parsed.doc) return;
-    const url = `${location.origin}/new#c=${encodeShare({ title, code: print(parsed.doc, 'glsl').text, layout: {} })}`;
+    const url = `${location.origin}/new#c=${encodeShare({ title, code: print(parsed.doc, 'glsl').text, layout: {}, tex: publicTex })}`;
     try { await navigator.clipboard.writeText(url); setToast('Link copied.'); } catch { prompt('Copy this link', url); }
   };
   const download = () => {
@@ -140,11 +188,11 @@ export function Editor({ id }: { id: string | null }) {
     a.href = URL.createObjectURL(new Blob([exportSource(parsed.doc, lang)], { type: 'text/plain' }));
     a.download = `${slug(title)}.${lang}`; a.click(); URL.revokeObjectURL(a.href);
   };
-  const reset = () => { clearDraft(store); const b = base.current ?? { title: 'Untitled', code: STARTER, layout: {} }; setTitle(b.title); setLang('glsl'); setCode(b.code); setLayout(b.layout); setTex(DEFAULT_TEX); setHasDraft(false); };
+  const reset = () => { clearDraft(store); const b = base.current ?? { title: 'Untitled', code: STARTER, layout: {}, tex: undefined }; setTitle(b.title); setLang('glsl'); setCode(b.code); setLayout(b.layout); setTex(b.tex ?? DEFAULT_TEX); setHasDraft(false); };
   const doPublish = async () => {
     if (!parsed.doc) return;
     const pid = id ?? slug(title);
-    const err = await publish({ id: pid, title, author: 'shaddy', code: print(parsed.doc, 'glsl').text, layout });
+    const err = await publish({ id: pid, title, author: 'shaddy', code: print(parsed.doc, 'glsl').text, layout, tex: publicTex });
     setToast(err ? `Could not publish: ${err}` : 'Published to the library.');
     if (!err) { clearDraft(store); if (!id) go(`/s/${pid}`); }
   };
@@ -159,7 +207,7 @@ export function Editor({ id }: { id: string | null }) {
 
   if (!ready) return <div className="editor" />;
   return (
-    <div className="editor">
+    <div className="editor" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { const f = e.dataTransfer.files[0]; if (f) { e.preventDefault(); takeFile(0, f); } }}>
       <header className="bar">
         <Link to="/" className="logo"><Logo />shaddy</Link>
         <span className="slash" aria-hidden="true">/</span>
@@ -175,16 +223,17 @@ export function Editor({ id }: { id: string | null }) {
             <div className="tex-list">
               {tex.map((t, i) => (
                 <div className="tex-row" key={i}>
-                  <img alt="" src={t === 'file' ? files[i]?.src : builtinTexture(t).toDataURL()} />
+{t === 'webcam' ? <span className="tex-live">Live</span> : t === 'file' && files[i] instanceof HTMLVideoElement ? <video src={files[i]!.src} muted loop autoPlay playsInline /> : <img alt="" src={t === 'file' ? files[i]?.src : builtinTexture(t).toDataURL()} />}
                   <div className="tex-meta"><strong>Texture {i}</strong><span className="mono dim">iChannel{i}</span></div>
-                  <select value={t} aria-label={`Texture ${i} source`} onChange={(e) => setChannel(i, e.target.value)}>
+                  <select value={t} aria-label={`Texture ${i} source`} onChange={(e) => { if (e.target.value === 'webcam') void webcam(i); else setChannel(i, e.target.value); }}>
                     {BUILTIN_TEX.map((n) => <option key={n} value={n}>{n}</option>)}
-                    {(t === 'file' || files[i]) && <option value="file">imported</option>}
+                    <option value="webcam">webcam</option>
+                    {(t === 'file' || (files[i] && t !== 'webcam')) && <option value="file">imported</option>}
                   </select>
-                  <label className="tex-import">Import<input type="file" accept="image/*" hidden onChange={(e) => importTexture(i, e)} /></label>
+                  <label className="tex-import">Import<input type="file" accept="image/*,video/*" hidden onChange={(e) => takeFile(i, e.target.files?.[0])} /></label>
                 </div>
               ))}
-              <p className="dim">Imported pictures stay in this browser. Texture 0 is what the Picture blocks read; use Sample texture for the others.</p>
+              <p className="dim">Import a picture or a video, or drop one anywhere on this page. It all stays in your browser. Picture blocks read Texture 0; Look blocks can read any of them.</p>
             </div>
           </Popover.Content>
         </Popover.Root>
@@ -202,14 +251,20 @@ export function Editor({ id }: { id: string | null }) {
             {list.filter((f) => /^buffer[A-D]$/.test(f.name)).length < 4 && <button className="add-buffer" onClick={() => edit((d) => { const r = addBuffer(d); if (!r) return 'All four buffers are in use'; setFnName(r.name); setSel(null); return r.doc; })}><Plus size={12} weight="bold" />Buffer</button>}
             <span className="grow" />
             {parsed.err && <span className="paused">Paused until the code parses</span>}
+            {fn && !noteText(fn.note) && !noting && parsed.doc && <button className="icon" onClick={() => setNoting(true)} aria-label="Describe this graph" title="Describe this graph"><ChatText size={16} /></button>}
+            <button className="icon" onClick={undo} disabled={!past.current.length} aria-label="Undo" title="Undo"><ArrowUUpLeft size={16} /></button>
+            <button className="icon" onClick={redo} disabled={!future.current.length} aria-label="Redo" title="Redo"><ArrowUUpRight size={16} /></button>
           </div>
+          {fn && (noteText(fn.note) || noting) && <div className="about">
+            <Note className="about-text" text={noteText(fn.note)} label="About this graph" editing={noting} onEdit={(on) => setNoting(on && !!parsed.doc)} onSave={(t) => edit((d) => setNote(d, fn.name, null, t))} />
+          </div>}
           {fn ? <Graph fn={fn} lang={lang} layout={layout} sel={sel} locked={!parsed.doc} onSel={(k) => { setSel(k); if (k) setReveal((n) => n + 1); }} edit={edit} onLayout={setLayout} onAdd={add} />
             : <div className="graph empty dim">Write a function in the code and it appears here.</div>}
         </section>
         <div className="split" onPointerDown={split} onDoubleClick={() => setRight(440)} role="separator" aria-orientation="vertical" aria-label="Resize graph and code" />
         <section className="right">
-          <Preview passes={built.passes} textures={textures} onError={setGlErr} />
-          <Code value={code} sel={selRange} err={errRange} reveal={reveal} onChange={setCode} onCursor={onCursor} />
+          <Preview passes={built.passes} textures={textures} name={slug(title)} onError={setGlErr} onShuffle={() => edit((d) => shuffle(d))} onNote={setToast} />
+          <Code value={code} sel={selRange} err={errRange} reveal={reveal} onChange={(v) => { typed.current = true; setCode(v); }} onCursor={onCursor} />
           <div className={`status${status ? ' bad' : ''}`} role="status">{status ? <Warning size={14} weight="fill" /> : <Check size={13} weight="bold" />}<span>{status || 'Compiles'}</span></div>
         </section>
       </div>

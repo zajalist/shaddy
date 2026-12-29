@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { parse, print, parseExpr, printExpr, fns, type Lang } from './lang';
 import { BLOCKS, BY_NAME } from './stdlib';
 import { assemble, exportSource } from './build';
-import { addBlock, addBuffer, connect, removeNode, setSlot, viewFn } from './graph';
-import { SEEDS, STARTER } from '../data/seeds';
+import { addBlock, addBuffer, connect, duplicate, noteText, pullOut, removeNode, setNote, setSlot, shuffle, viewFn } from './graph';
+import { STARTER } from '../data/seeds';
+import { BUNDLED as SEEDS } from '../data/store';
 
 const TRICKY = `#define TAU 6.28318
 uniform float extra;
@@ -95,12 +96,12 @@ describe('library', () => {
 
 describe('buffers', () => {
   it('builds one pass per buffer function, in order, then the image', () => {
-    const { passes } = assemble(parse(seed('trails')).doc);
+    const { passes } = assemble(parse(seed('ink')).doc);
     expect(passes.map((p) => p.name)).toEqual(['A', 'image']);
     expect(passes[0]!.src).toContain('bufferA(c, gl_FragCoord.xy);');
     expect(passes[1]!.src).toContain('mainImage(c, gl_FragCoord.xy);');
-    const hlsl = print(parse(seed('trails')).doc, 'hlsl').text;
-    expect(hlsl).toContain('float3 col = trail(iBufferA, fragCoord, fresh, 0.97);');
+    const hlsl = print(parse(seed('ink')).doc, 'hlsl').text;
+    expect(hlsl).toContain('float3 old = ink(iBufferA, fragCoord, wind, 3.0, 0.99);');
   });
   it('adds buffers A to D and stays canonical', () => {
     let doc = parse(STARTER).doc;
@@ -109,6 +110,25 @@ describe('buffers', () => {
     expect(assemble(doc).passes.map((p) => p.name)).toEqual(['A', 'B', 'C', 'D', 'image']);
     expect(parse(print(doc).text).doc).toEqual(doc);
     expect(parse(print(doc, 'hlsl').text, 'hlsl').doc).toEqual(doc);
+  });
+});
+
+describe('comments and helpers', () => {
+  it('comments live in the code and survive both languages', () => {
+    const doc = setNote(setNote(parse(STARTER).doc, 'mainImage', 1, 'A lamp in the middle. '.repeat(8)), 'mainImage', null, 'My first light');
+    expect(print(doc).text).toContain('// My first light\nvoid mainImage');
+    expect(parse(print(doc).text).doc).toEqual(doc);
+    expect(parse(print(doc, 'hlsl').text, 'hlsl').doc).toEqual(doc);
+    expect(noteText(fns(doc)[0]!.body[1]!.note)).toBe('A lamp in the middle. '.repeat(8).trim());
+    expect(print(setNote(setNote(doc, 'mainImage', 1, ''), 'mainImage', null, '')).text).toBe(STARTER);
+  });
+  it('pulls an expression out, copies a block, shuffles sliders', () => {
+    const doc = parse(STARTER.replace('glow(uv, 0.05)', 'glow(rotate(uv, 0.5), 0.05)')).doc;
+    const slot = viewFn(fns(doc)[0]!).nodes[2]!.slots[0]!;
+    const out = pullOut(doc, 'mainImage', 1, slot) as typeof doc;
+    expect(print(out).text).toContain('vec2 rotate1 = rotate(uv, 0.5);\n  float light = glow(rotate1, 0.05);');
+    expect(print(duplicate(doc, 'mainImage', 1) as typeof doc).text).toContain('float light2 = glow(rotate(uv, 0.5), 0.05);');
+    for (const s of SEEDS) { const d = shuffle(parse(s.code).doc); expect(parse(print(d).text).doc).toEqual(d); }
   });
 });
 

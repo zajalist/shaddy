@@ -13,12 +13,12 @@ export interface Slot {
 export interface NodeV {
   key: string; idx: number; kind: Stmt['k'] | 'in';
   title: string; color: string; cat: string; icon: string; doc: string;
-  outs: { name: string; type?: string }[]; slots: Slot[]; raw: string[]; h: number;
+  outs: { name: string; type?: string }[]; slots: Slot[]; raw: string[]; note: string; h: number;
 }
 export interface Wire { from: string; port: number; to: string; slot: number; type?: string }
 
 const OPNAME: Record<string, string> = { '+': 'Add', '-': 'Subtract', '*': 'Multiply', '/': 'Divide' };
-const BUILTIN = new Set(['iTime', 'iResolution', 'iMouse', 'iFrame', ...SAMPLERS]);
+const BUILTIN = new Set(['iTime', 'iResolution', 'iMouse', 'iFrame', 'iSound', ...SAMPLERS]);
 
 function freeIds(e: Expr | null, out: string[] = []): string[] {
   if (!e) return out;
@@ -48,6 +48,18 @@ function writes(s: Stmt): string[] {
 }
 const exprOf = (s: Stmt): Expr | null => (s.k === 'raw' ? null : s.e);
 
+// Plain expressions that deserve the name of the palette block that makes them.
+const FRIENDLY: Record<string, string> = { mix: 'Mix', smoothstep: 'Smooth step', sin: 'Sine wave', clamp: 'Clamp', pow: 'Power' };
+const SOUND: Record<string, string> = { x: 'Bass', y: 'Middle notes', z: 'Treble', w: 'Loudness' };
+function nameOf(e: Expr): string | undefined {
+  if (e.k === 'call') return FRIENDLY[e.f];
+  if (isNum(e)) return 'Number';
+  const m = e.k === 'bin' && e.op === '*' ? e.l : e;
+  if (m.k === 'id' && m.v === 'iTime') return 'Time';
+  if (m.k === 'mem' && m.e.k === 'id' && m.e.v === 'iSound') return SOUND[m.m];
+  return undefined;
+}
+
 function slotsOf(s: Stmt, L: Lang): { title: string; block?: Block; slots: Slot[] } {
   const e = exprOf(s); if (!e) return { title: s.k === 'ret' ? 'Return' : 'Code', slots: [] };
   const mk = (key: string, label: string, x: Expr, meta?: { type?: string; min?: number; max?: number; color?: boolean }): Slot => ({
@@ -57,11 +69,21 @@ function slotsOf(s: Stmt, L: Lang): { title: string; block?: Block; slots: Slot[
   if (e.k === 'call') {
     const block = BY_NAME.get(e.f);
     const names = argNames(e.f, e.a.length);
-    return { title: block?.label ?? CTOR_TITLE[e.f] ?? e.f, block, slots: e.a.map((a, i) => mk('a' + i, names?.[i] ?? String(i + 1), a, block?.args[i] ?? (s.k === 'let' && s.type === 'vec3' && e.f === 'mix' && i < 2 ? { color: true } : undefined))) };
+    return { title: block?.label ?? nameOf(e) ?? CTOR_TITLE[e.f] ?? e.f, block, slots: e.a.map((a, i) => mk('a' + i, names?.[i] ?? String(i + 1), a, block?.args[i] ?? (s.k === 'let' && s.type === 'vec3' && e.f === 'mix' && i < 2 ? { color: true } : undefined))) };
   }
-  if (e.k === 'bin' && OPNAME[e.op]) return { title: OPNAME[e.op]!, slots: [mk('l', 'a', e.l), mk('r', 'b', e.r)] };
-  return { title: 'Value', slots: [mk('e', 'value', e, { color: true })] };
+  if (e.k === 'bin' && OPNAME[e.op]) return { title: nameOf(e) ?? OPNAME[e.op]!, slots: [mk('l', 'a', e.l), mk('r', 'b', e.r)] };
+  return { title: nameOf(e) ?? 'Value', slots: [mk('e', 'value', e, { color: true })] };
 }
+
+// Comments are the code's own // lines. On a node they read as one paragraph.
+export const noteText = (n: string[]) => n.map((x) => x.trim()).filter(Boolean).join(' ');
+const wrap = (text: string, width: number): string[] => {
+  const out: string[] = []; let line = '';
+  for (const w of text.split(/\s+/).filter(Boolean)) { if (line && line.length + 1 + w.length > width) { out.push(line); line = w; } else line = line ? line + ' ' + w : w; }
+  return line ? [...out, line] : out;
+};
+/** Height of a comment under a node; the wrap width is a safe estimate for the comment font. */
+export const noteH = (t: string) => (t ? wrap(t, 29).length * 16 + 14 : 0);
 
 export function nodeKey(body: Stmt[], idx: number): string {
   const s = body[idx]!;
@@ -75,7 +97,7 @@ export function viewFn(fn: Fn, L: Lang = 'glsl'): { nodes: NodeV[]; wires: Wire[
   const def = new Map<string, { key: string; port: number; type?: string }>();
   const ins = fn.params.filter((p) => !/\bout\b/.test(p.q));
   if (ins.length) {
-    nodes.push({ key: 'in', idx: -1, kind: 'in', title: fn.name === 'mainImage' ? 'Pixel' : 'Inputs', color: CAT_COLOR.Start!, cat: 'Start', icon: '', doc: 'What this function is given.', outs: ins.map((p) => ({ name: p.name, type: p.type })), slots: [], raw: [], h: HEAD_H + ins.length * ROW_H + PAD });
+    nodes.push({ key: 'in', idx: -1, kind: 'in', title: fn.name === 'mainImage' ? 'Pixel' : 'Inputs', color: CAT_COLOR.Start!, cat: 'Start', icon: '', doc: 'What this function is given.', outs: ins.map((p) => ({ name: p.name, type: p.type })), slots: [], raw: [], note: '', h: HEAD_H + ins.length * ROW_H + PAD });
     ins.forEach((p, i) => def.set(p.name, { key: 'in', port: i, type: p.type }));
   }
   fn.body.forEach((s, idx) => {
@@ -84,11 +106,11 @@ export function viewFn(fn: Fn, L: Lang = 'glsl'): { nodes: NodeV[]; wires: Wire[
     const w = writes(s);
     const out = fn.params.find((p) => /\bout\b/.test(p.q) && w.includes(p.name));
     const node: NodeV = {
-      key, idx, kind: s.k, slots, raw: s.k === 'raw' ? printStmt(s, L).split('\n') : [],
+      key, idx, kind: s.k, slots, raw: s.k === 'raw' ? printStmt(s, L).split('\n') : [], note: noteText(s.note),
       title: out ? (fn.name === 'mainImage' ? 'Screen' : 'Buffer output') : title,
       color: '',
       cat: out ? 'Screen' : s.k === 'ret' ? 'Return' : s.k === 'raw' ? 'Code' : block?.cat ?? 'Math',
-      icon: block?.name ?? '',
+      icon: block?.name ?? title,
       doc: block?.doc ?? '',
       outs: s.k === 'let' ? [{ name: s.id, type: s.type }] : s.k === 'ret' || out ? [] : w.slice(0, 1).map((name) => ({ name, type: def.get(name)?.type })),
       h: 0,
@@ -103,7 +125,7 @@ export function viewFn(fn: Fn, L: Lang = 'glsl'): { nodes: NodeV[]; wires: Wire[
       const seen = new Set<string>();
       for (const t of s.toks) if (def.has(t) && !seen.has(t) && !(w.includes(t) && !def.has(t))) { seen.add(t); const d = def.get(t)!; if (d.key !== key) wires.push({ from: d.key, port: d.port, to: key, slot: -1, type: d.type }); }
     }
-    node.h = HEAD_H + node.slots.length * ROW_H + (node.raw.length ? Math.min(node.raw.length, 10) * LINE_H + 12 : 0) + PAD;
+    node.h = HEAD_H + node.slots.length * ROW_H + (node.raw.length ? Math.min(node.raw.length, 10) * LINE_H + 12 : 0) + PAD + noteH(node.note);
     nodes.push(node);
     for (const name of w) def.set(name, { key, port: 0, type: s.k === 'let' ? s.type : def.get(name)?.type });
   });
@@ -340,6 +362,62 @@ export function addBlock(doc: Doc, fnName: string, block: Block): { doc: Doc; ke
   }) };
   const s: Stmt = { k: 'let', id, type: block.type, isConst: false, e, note: [] };
   return { doc: mapFn(d, fnName, (f) => ({ ...f, body: [...f.body.slice(0, at), s, ...f.body.slice(at)] })), key: id };
+}
+
+/** Write a comment on a statement, or on the function itself when idx is null. */
+export function setNote(doc: Doc, fnName: string, idx: number | null, text: string): Doc {
+  const note = wrap(text, 56).map((l) => ' ' + l);
+  return mapFn(doc, fnName, (fn) => (idx === null ? { ...fn, note } : { ...fn, body: fn.body.map((s, i) => (i === idx ? { ...s, note } : s)) }));
+}
+
+const freeName = (fn: Fn, want: string) => { const taken = new Set([...fn.params.map((p) => p.name), ...fn.body.flatMap(writes)]); let id = want; for (let n = RESERVED.has(id) ? 1 : 2; taken.has(id) || RESERVED.has(id); n++) id = want + n; return id; };
+
+/** Turn an expression inside a slot into a block of its own, wired back in. */
+export function pullOut(doc: Doc, fnName: string, idx: number, slot: Slot): Doc | string {
+  const fn = fns(doc).find((f) => f.name === fnName)!; const e = slot.expr;
+  const block = e.k === 'call' ? BY_NAME.get(e.f) : undefined;
+  const type = block?.type ?? (e.k === 'call' && /^vec[234]$/.test(e.f) ? e.f : slot.type);
+  if (!type || type === 'sampler2D') return 'This value cannot be its own block. Try it from the code.';
+  const id = freeName(fn, block?.varName ?? slot.label.replace(/\W/g, '').replace(/^\d*$/, 'value'));
+  const s: Stmt = { k: 'let', id, type, isConst: false, e, note: [] };
+  return setSlot(mapFn(doc, fnName, (f) => ({ ...f, body: [...f.body.slice(0, idx), s, ...f.body.slice(idx)] })), fnName, idx + 1, slot.key, { k: 'id', v: id });
+}
+
+/** A copy of a block, right after it. Only blocks that make a value can be copied. */
+export function duplicate(doc: Doc, fnName: string, idx: number): Doc | string {
+  const fn = fns(doc).find((f) => f.name === fnName)!; const s = fn.body[idx];
+  if (s?.k !== 'let') return 'Only blocks that make a value can be copied';
+  const copy: Stmt = { ...s, id: freeName(fn, s.id.replace(/\d+$/, '') || s.id), note: [] };
+  return mapFn(doc, fnName, (f) => ({ ...f, body: [...f.body.slice(0, idx + 1), copy, ...f.body.slice(idx + 1)] }));
+}
+
+/** Nudge every slider and colour in the program at random. Structure stays the same. */
+export function shuffle(doc: Doc, rnd: () => number = Math.random): Doc {
+  const FIXED = new Set(['near', 'far', 't', 'fade', 'cut', 'zoom']);
+  const go = (e: Expr): Expr => {
+    switch (e.k) {
+      case 'call': {
+        const args = BY_NAME.get(e.f)?.args;
+        return { ...e, a: e.a.map((x, i): Expr => {
+          const m = args?.[i];
+          if (m && !FIXED.has(m.name) && m.min !== undefined && m.max !== undefined && isNum(x) && x.k === 'num') {
+            const v = parseFloat(x.v) + (rnd() - 0.5) * 0.35 * (m.max - m.min);
+            return { k: 'num', v: fmtNum(Math.min(m.max, Math.max(m.min + 0.02 * (m.max - m.min), v)), x.v) };
+          }
+          if (m?.color && x.k === 'call' && x.f === 'vec3' && x.a.length === 3 && x.a.every(isNum)) {
+            const h = rnd(); const top = Math.max(...x.a.map((c) => (c.k === 'num' ? parseFloat(c.v) : 0)));
+            return { ...x, a: [0, 1 / 3, 2 / 3].map((o): Expr => ({ k: 'num', v: (top * (0.5 + 0.5 * Math.cos(6.28318 * (h + o)))).toFixed(2) })) };
+          }
+          return go(x);
+        }) };
+      }
+      case 'bin': return { ...e, l: go(e.l), r: go(e.r) };
+      case 'un': case 'post': case 'mem': return { ...e, e: go(e.e) };
+      case 'tern': return { ...e, a: go(e.a), b: go(e.b) };
+      default: return e;
+    }
+  };
+  return { items: doc.items.map((it) => (it.k === 'fn' ? { ...it, body: it.body.map((s) => (s.k === 'raw' || !s.e ? s : withExpr(s, go(s.e)))) } : it)) };
 }
 
 export const fmtNum = (v: number, like: string): string => {

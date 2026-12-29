@@ -4,6 +4,9 @@ Scratch for shaders. Two screens: a **library** of hosted shaders and an **edito
 
 - Drag blocks, wire them, scrub sliders: the code rewrites itself.
 - Type GLSL or HLSL: the graph rebuilds itself.
+- Comment any node or graph: comments are the code's own `//` lines.
+- Feed it a video, a picture or the webcam (Textures), or music (microphone). Nothing leaves the browser.
+- Save a picture or record a video of the result.
 - Switch GLSL ⇄ HLSL at any time; nothing is lost in either direction.
 
 ## How the two-way compiler works
@@ -24,7 +27,7 @@ Known limits: comments are kept only when they sit on their own line before a st
 | `web/src/lang/` | compiler (`lang.ts`), block library (`stdlib.ts`), shader assembly/export (`build.ts`), graph view + edits (`graph.ts`) |
 | `web/src/gl/` | WebGL2 runner and thumbnails |
 | `web/src/ui/` | `Library`, `Editor`, `Graph`, `Code`, `Preview` |
-| `web/src/data/` | bundled shaders (`seeds.ts`), Supabase + drafts (`store.ts`) |
+| `web/src/data/` | bundled shaders (`seeds.ts`, `tutorials.ts`), Supabase + drafts (`store.ts`) |
 | `supabase/schema.sql` | library table and access rules |
 
 ## Run
