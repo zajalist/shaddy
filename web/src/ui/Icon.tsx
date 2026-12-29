@@ -132,9 +132,9 @@ export function BlockIcon({ cat, name, size = 20 }: { cat: string; name?: string
 }
 
 // The Shaddy mark: an eight-point star, each point split into a lit half and
-// a shaded half. Two flat tones and an outline: the simplest picture of shading.
+// a shaded half. Two flat tones, nothing else: the simplest picture of shading.
 function star() {
-  const R = 13.6, r = R * 0.56, c = 16;
+  const R = 15, r = R * 0.56, c = 16;
   const at = (a: number, rad: number) => `${(c + rad * Math.cos(a)).toFixed(3)} ${(c + rad * Math.sin(a)).toFixed(3)}`;
   const rim: string[] = []; let lit = '';
   for (let k = 0; k < 8; k++) {
@@ -148,7 +148,6 @@ const STAR = star();
 export function Logo({ size = 26 }: { size?: number }) {
   return (
     <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true">
-      <path d={STAR.rim} fill="#2a0c0e" stroke="#2a0c0e" strokeWidth={2.2} strokeLinejoin="round" />
       <path d={STAR.rim} fill="#e08a3c" />
       <path d={STAR.lit} fill="#fff7ec" />
     </svg>
