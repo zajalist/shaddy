@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { parse, print, parseExpr, printExpr, fns, type Lang } from './lang';
+import { BLOCKS, BY_NAME } from './stdlib';
+import { assemble, exportSource } from './build';
+import { addBlock, connect, removeNode, setSlot, viewFn } from './graph';
+import { SEEDS, STARTER } from '../data/seeds';
+
+const TRICKY = `#define TAU 6.28318
+uniform float extra;
+struct Ray { vec3 o; vec3 d; };
+// a helper
+vec3 pal(float t) {
+  // note on a statement
+  vec3 a = vec3(0.5);
+  vec3 b = -a.xyz * (1.0 - t) - -0.5 + (t > 0.5 ? 1.0 : -(-2.0));
+  float m = a.x < 0.0 || !(t >= 1.0) && t != 2.0 ? atan(a.y, a.x) : atan(t);
+  mat2 r = mat2(1.0, 0.0, 0.0, 1.0);
+  for (int i = 0; i < 4; i++) {
+    if (i == 2) { continue; } else if (i > 2) b += vec3(float(i)) * atan(m, 1.0);
+    b.x -= -1.0;
+  }
+  int k = 3;
+  k++;
+  b[0] *= 2.0;
+  float c;
+  c = mix(fract(m), mod(m, TAU), 0.5) + texture(iChannel0, a.xy).r;
+  return a + b * c;
+}
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+  fragColor = vec4(pal(extra), 1.0);
+}
+`;
+const all = [...SEEDS.map((s) => s.code), STARTER, TRICKY, ...BLOCKS.filter((b) => b.src).map((b) => b.src!)];
+
+describe('code <-> graph is a bijection', () => {
+  it('canonical GLSL survives a round trip unchanged, in both directions', () => {
+    for (const src of all) {
+      const g1 = parse(src).doc;
+      const text = print(g1).text;
+      const g2 = parse(text).doc;
+      expect(g2).toEqual(g1);
+      expect(print(g2).text).toBe(text);
+    }
+  });
+  it('the hosted shaders are already canonical', () => {
+    for (const s of [...SEEDS.map((x) => x.code), STARTER]) expect(print(parse(s).doc).text).toBe(s);
+  });
+  it('GLSL -> graph -> HLSL -> graph -> GLSL is the identity', () => {
+    for (const src of all) {
+      const g = parse(src).doc;
+      const hlsl = print(g, 'hlsl').text;
+      const back = parse(hlsl, 'hlsl').doc;
+      expect(back).toEqual(g);
+      expect(print(back, 'hlsl').text).toBe(hlsl);
+      expect(print(back).text).toBe(print(g).text);
+    }
+  });
+  it('writes real HLSL names', () => {
+    const h = print(parse(TRICKY).doc, 'hlsl').text;
+    expect(h).toContain('float3 a = (float3)(0.5);');
+    expect(h).toContain('atan2(a.y, a.x) : atan(t)');
+    expect(h).toContain('lerp(frac(m), mod(m, TAU), 0.5) + tex2D(iChannel0, a.xy).r');
+    expect(h).toContain('(float3)(float(i)) * atan2(m, 1.0)');
+    expect(h).not.toMatch(/\bvec\d|\bmix\b|\bfract\b/);
+  });
+  it('expressions keep their exact structure', () => {
+    for (const L of ['glsl', 'hlsl'] as Lang[])
+      for (const e of ['a - (b - c)', 'a - b - c', '-(a + b) * -2.0', 'a * (b + c) / d', '(a ? b : c) ? d : e', '-(-x)', '!(-x)', 'v.xy[0]', 'f(g(1.0), -0.5).x']) {
+        const ast = parseExpr(e, L)!;
+        expect(parseExpr(printExpr(ast, L), L)).toEqual(ast);
+      }
+    expect(printExpr(parseExpr('((a)+(b))*c')!)).toBe('(a + b) * c');
+  });
+  it('spans point at the right statement', () => {
+    const { doc, spans } = parse(SEEDS[0]!.code);
+    const main = fns(doc).find((f) => f.name === 'mainImage')!;
+    const [s, e] = spans.get(main.body[1]!)!;
+    expect(SEEDS[0]!.code.slice(s, e)).toBe('vec3 ro = orbit(iTime * 0.15, 9.0, 2.5);');
+  });
+});
+
+describe('library', () => {
+  it('every block has metadata for every argument', () => {
+    for (const b of BLOCKS) if (b.src) for (const a of b.args) expect(a.def, `${b.name}.${a.name}`).toBeTruthy();
+  });
+  it('assembles only what is used, with dependencies first', () => {
+    const { src } = assemble(parse(SEEDS[0]!.code).doc);
+    expect(src).toContain('float glowMarch(');
+    expect(src).not.toContain('float caustics(');
+    expect(src.indexOf('float scene(vec3 p);')).toBeLessThan(src.indexOf('float glowMarch('));
+    expect(exportSource(parse(SEEDS[2]!.code).doc, 'hlsl')).toContain('float aurora(float2 p, float t)');
+  });
+});
+
+describe('graph edits', () => {
+  it('views a function as nodes and wires', () => {
+    const v = viewFn(fns(parse(STARTER).doc)[0]!);
+    expect(v.nodes.map((n) => n.title)).toEqual(['Pixel', 'Screen position', 'Glow', 'Tint', 'Screen']);
+    expect(v.wires.length).toBe(4);
+  });
+  it('edits stay inside the bijection', () => {
+    let doc = parse(STARTER).doc;
+    const added = addBlock(doc, 'mainImage', BY_NAME.get('lightRays')!);
+    doc = added.doc;
+    expect(print(doc).text).toContain('float lightRays1 = lightRays(uv, 12.0, 2.0, iTime);');
+    doc = setSlot(doc, 'mainImage', 3, 'a1', { k: 'num', v: '9.0' });
+    const c = connect(doc, 'mainImage', 'lightRays1', 1, 'a1');
+    expect(typeof c).toBe('object');
+    doc = c as typeof doc;
+    expect(print(doc).text).toContain('float lightRays1 = lightRays(uv, 9.0, 2.0, iTime);\n  float light = glow(uv, lightRays1);');
+    expect(connect(doc, 'mainImage', 'col', 1, 'a1', 'float')).toMatch(/needs a float/);
+    doc = removeNode(doc, 'mainImage', 1);
+    expect(print(doc).text).toContain('float light = glow(uv, 0.0);');
+    expect(parse(print(doc).text).doc).toEqual(doc);
+    const three = addBlock(parse(STARTER).doc, 'mainImage', BY_NAME.get('raymarch')!).doc;
+    expect(fns(three)[0]!.name).toBe('scene');
+    expect(parse(print(three).text).doc).toEqual(three);
+  });
+});

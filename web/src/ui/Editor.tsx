@@ -1,0 +1,184 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, go } from '../main';
+import { parse, print, fns, SyntaxErr, type Doc, type Lang, type Spans } from '../lang/lang';
+import { assemble, exportSource } from '../lang/build';
+import { addBlock, nodeKey } from '../lang/graph';
+import type { Block } from '../lang/stdlib';
+import type { GLError } from '../gl/renderer';
+import { STARTER, type Layout } from '../data/seeds';
+import { clearDraft, decodeShare, encodeShare, getShader, loadDraft, publish, saveDraft, supabase, unpublish } from '../data/store';
+import { Graph, Palette } from './Graph';
+import { Code } from './Code';
+import { Preview } from './Preview';
+
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'shader';
+
+export function Editor({ id }: { id: string | null }) {
+  const store = id ?? 'new';
+  const [ready, setReady] = useState(false);
+  const [title, setTitle] = useState('Untitled');
+  const [code, setCode] = useState(STARTER);
+  const [lang, setLang] = useState<Lang>('glsl');
+  const [layout, setLayout] = useState<Layout>({});
+  const [fnName, setFnName] = useState('mainImage');
+  const [sel, setSel] = useState<string | null>(null);
+  const [reveal, setReveal] = useState(0);
+  const [glErr, setGlErr] = useState<GLError | null>(null);
+  const [toast, setToast] = useState('');
+  const [image, setImage] = useState<TexImageSource | null>(null);
+  const [right, setRight] = useState(() => +(localStorage.getItem('shaddy:right') ?? 0) || 480);
+  const [owner, setOwner] = useState(false);
+  const [hasDraft, setHasDraft] = useState(false);
+  const base = useRef<{ title: string; code: string; layout: Layout } | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const shared = location.hash.startsWith('#c=') ? decodeShare(location.hash.slice(3)) : null;
+      const s = id ? await getShader(id) : null;
+      if (!live) return;
+      if (s) base.current = { title: s.title, code: s.code, layout: s.layout ?? {} };
+      const d = shared ?? loadDraft(store) ?? base.current;
+      if (d) { setTitle(d.title); setCode(d.code); setLayout(d.layout ?? {}); }
+      setHasDraft(!!loadDraft(store)); setReady(true);
+    })();
+    if (supabase) supabase.auth.getSession().then(({ data }) => live && setOwner(!!data.session));
+    return () => { live = false; };
+  }, [id]);
+
+  // code -> graph. The last program that parsed stays on screen while you type.
+  const parsed = useMemo(() => { try { return { ...parse(code, lang), err: null as SyntaxErr | null }; } catch (e) { return { doc: null, spans: null, err: e as SyntaxErr }; } }, [code, lang]);
+  const good = useRef<{ doc: Doc; spans: Spans }>({ doc: { items: [] }, spans: new WeakMap() });
+  if (parsed.doc) good.current = { doc: parsed.doc, spans: parsed.spans! };
+  const { doc, spans } = good.current;
+  const built = useMemo(() => assemble(doc), [doc]);
+  const list = fns(doc);
+  const fn = list.find((f) => f.name === fnName) ?? list[list.length - 1];
+
+  useEffect(() => { document.title = `${title} · Shaddy`; }, [title]);
+  useEffect(() => {
+    if (!ready || !parsed.doc) return;
+    const glsl = print(parsed.doc, 'glsl').text;
+    const b = base.current;
+    const t = setTimeout(() => {
+      if (b && b.code === glsl && b.title === title && !Object.keys(layout).length) return;
+      if (!b && glsl === STARTER && title === 'Untitled') return;
+      saveDraft(store, { title, code: glsl, layout }); setHasDraft(true);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [parsed.doc, title, layout, ready]);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3200); return () => clearTimeout(t); }, [toast]);
+
+  // graph -> code. Every graph edit is a document edit, printed back as text.
+  const edit = (f: (d: Doc) => Doc | string) => {
+    if (!parsed.doc) return;
+    const r = f(parsed.doc);
+    if (typeof r === 'string') setToast(r); else setCode(print(r, lang).text);
+  };
+  const add = (b: Block) => {
+    if (!parsed.doc || !fn) return;
+    const r = addBlock(parsed.doc, fn.name, b);
+    setCode(print(r.doc, lang).text); setSel(r.key); setReveal((n) => n + 1);
+  };
+  const switchLang = (L: Lang) => {
+    if (L === lang) return;
+    if (!parsed.doc) { setToast('Fix the code first, then switch language.'); return; }
+    setCode(print(parsed.doc, L).text); setLang(L);
+  };
+
+  // selection linking
+  const selStmt = fn && sel ? fn.body.find((_, i) => nodeKey(fn.body, i) === sel) : undefined;
+  const selRange = parsed.doc && selStmt ? spans.get(selStmt) ?? null : null;
+  const onCursor = (pos: number) => {
+    if (!parsed.doc) return;
+    for (const f of fns(parsed.doc)) {
+      const r = spans.get(f); if (!r || pos < r[0] || pos > r[1]) continue;
+      setFnName(f.name);
+      const i = f.body.findIndex((s) => { const q = spans.get(s); return !!q && pos >= q[0] && pos <= q[1]; });
+      setSel(i >= 0 ? nodeKey(f.body, i) : null);
+      return;
+    }
+  };
+  // A GL error names a line of the canonical GLSL; map it to a statement, then to the text on screen.
+  const errRange = useMemo((): [number, number] | null => {
+    if (parsed.err) return [parsed.err.pos, parsed.err.pos + 1];
+    if (!glErr || !parsed.doc) return null;
+    const canon = print(parsed.doc, 'glsl');
+    const offset = canon.text.split('\n').slice(0, Math.max(0, glErr.line - built.lineOffset - 1)).join('\n').length + 1;
+    for (const f of fns(parsed.doc)) for (const s of f.body) { const r = canon.spans.get(s); if (r && offset >= r[0] && offset <= r[1]) return spans.get(s) ?? null; }
+    return null;
+  }, [glErr, parsed, built]);
+  const status = parsed.err ? `Code: ${parsed.err.message}` : glErr ? `Shader: ${glErr.msg}` : '';
+
+  const share = async () => {
+    if (!parsed.doc) return;
+    const url = `${location.origin}/new#c=${encodeShare({ title, code: print(parsed.doc, 'glsl').text, layout: {} })}`;
+    try { await navigator.clipboard.writeText(url); setToast('Link copied.'); } catch { prompt('Copy this link', url); }
+  };
+  const download = () => {
+    if (!parsed.doc) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([exportSource(parsed.doc, lang)], { type: 'text/plain' }));
+    a.download = `${slug(title)}.${lang}`; a.click(); URL.revokeObjectURL(a.href);
+  };
+  const pickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    const img = new Image(); img.onload = () => setImage(img); img.src = URL.createObjectURL(f);
+  };
+  const reset = () => { clearDraft(store); const b = base.current ?? { title: 'Untitled', code: STARTER, layout: {} }; setTitle(b.title); setLang('glsl'); setCode(b.code); setLayout(b.layout); setHasDraft(false); };
+  const doPublish = async () => {
+    if (!parsed.doc) return;
+    const pid = id ?? slug(title);
+    const err = await publish({ id: pid, title, author: 'shaddy', code: print(parsed.doc, 'glsl').text, layout });
+    setToast(err ? `Could not publish: ${err}` : 'Published to the library.');
+    if (!err) { clearDraft(store); if (!id) go(`/s/${pid}`); }
+  };
+  const doUnpublish = async () => { if (!id || !confirm(`Remove "${title}" from the library?`)) return; const err = await unpublish(id); if (err) setToast(err); else go('/'); };
+
+  const split = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const mv = (m: PointerEvent) => { const w = Math.max(0, Math.min(innerWidth - 200, innerWidth - m.clientX)); setRight(w); localStorage.setItem('shaddy:right', String(w)); };
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  };
+
+  if (!ready) return <div className="editor" />;
+  return (
+    <div className="editor">
+      <header className="bar">
+        <Link to="/" className="logo">shaddy</Link>
+        <input className="title-input" value={title} aria-label="Shader title" onChange={(e) => setTitle(e.target.value)} />
+        <span className="grow" />
+        <div className="seg" role="group" aria-label="Code language">
+          <button aria-pressed={lang === 'glsl'} onClick={() => switchLang('glsl')}>GLSL</button>
+          <button aria-pressed={lang === 'hlsl'} onClick={() => switchLang('hlsl')}>HLSL</button>
+        </div>
+        <label className="btn">Picture<input type="file" accept="image/*" hidden onChange={pickImage} /></label>
+        {hasDraft && <button className="btn" onClick={reset}>Reset</button>}
+        <button className="btn" onClick={share}>Share</button>
+        <button className="btn" onClick={download}>Export .{lang}</button>
+        {owner && id && <button className="btn" onClick={doUnpublish}>Unpublish</button>}
+        {owner && <button className="btn primary" onClick={doPublish}>Publish</button>}
+      </header>
+      <div className="work" style={{ gridTemplateColumns: `172px minmax(0, 1fr) 7px ${right}px` }}>
+        <Palette onAdd={add} />
+        <section className="graph-pane">
+          <div className="tabs" role="tablist" aria-label="Functions">
+            {list.map((f) => <button key={f.name} role="tab" aria-selected={f.name === fn?.name} onClick={() => { setFnName(f.name); setSel(null); }}>{f.name === 'mainImage' ? 'picture' : f.name}</button>)}
+            <span className="grow" />
+            <span className="mono dim sync">{parsed.err ? 'graph paused until the code parses' : 'graph = code'}</span>
+          </div>
+          {fn ? <Graph fn={fn} lang={lang} layout={layout} sel={sel} locked={!parsed.doc} onSel={(k) => { setSel(k); if (k) setReveal((n) => n + 1); }} edit={edit} onLayout={setLayout} />
+            : <div className="graph empty dim">Write a function in the code and it appears here.</div>}
+        </section>
+        <div className="split" onPointerDown={split} onDoubleClick={() => setRight(480)} role="separator" aria-orientation="vertical" aria-label="Resize graph and code" />
+        <section className="right">
+          <Preview src={built.src} image={image} onError={setGlErr} />
+          <Code value={code} sel={selRange} err={errRange} reveal={reveal} onChange={setCode} onCursor={onCursor} />
+          <div className={`status mono${status ? ' bad' : ''}`} role="status">{status || 'Compiles. Edit either side; the other follows.'}</div>
+        </section>
+      </div>
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  );
+}

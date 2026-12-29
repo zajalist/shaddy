@@ -1,38 +1,45 @@
 # Shaddy
 
-> **Will the real slim shader please stand up?**
+Scratch for shaders. Two screens: a **library** of hosted shaders and an **editor** where a block graph and the code are the same program, shown side by side.
 
-A learning environment for shader art. The canvas and the code are the same surface — drag the canvas to edit the GLSL, edit the GLSL to move the canvas. Pick from 12 starter templates and play with the math live. One responsive web app, works on phone and desktop.
+- Drag blocks, wire them, scrub sliders: the code rewrites itself.
+- Type GLSL or HLSL: the graph rebuilds itself.
+- Switch GLSL ⇄ HLSL at any time; nothing is lost in either direction.
 
-> **2026-05-23 — frontend-only.** The photo→shader gradient-descent feature (FastAPI + PyTorch backend) has been cut for this build. Reasons + reversal path: [`docs/decisions/2026-05-23-frontend-only.md`](./docs/decisions/2026-05-23-frontend-only.md).
+## How the two-way compiler works
 
-## What this repo contains
+`web/src/lang/lang.ts` has one document model and two syntaxes.
 
-| Path | Owner | What it is |
-|---|---|---|
-| [`SPEC.md`](./SPEC.md) | both | Master product spec. Read first. Deferred sections are marked. |
-| [`CONTRACTS.md`](./CONTRACTS.md) | both | API seams between the three tracks. Don't cross them without updating this file. |
-| [`web/`](./web) | andyhandev + zajalist | React + Vite + TS app. Internal isolation via folders. |
-| [`web/src/renderer/`](./web/src/renderer) | andyhandev | WebGL2 renderer, shader compile, 12-template library, lens stack. |
-| [`web/src/editor/`](./web/src/editor) | zajalist | CodeMirror, GLSL parser, bidirectional binding. |
-| [`web/src/ux/`](./web/src/ux) | andyhandev | App shell, responsive layout, mobile gestures, share URL, demo. |
-| [`web/src/integration/`](./web/src/integration) | both | The seam — wires Editor ↔ Renderer together (App.tsx, main.tsx). |
+- `parse(text, lang)` → `Doc`, `print(Doc, lang)` → text. On canonical text they are exact inverses, and GLSL → Doc → HLSL → Doc → GLSL is the identity (tested on every hosted shader and every library block in `lang.test.ts`).
+- Each statement in a function body is one node: `type name = f(a, b);` is a block named `f` with output `name`; an argument that is a variable is a wire, a number is a slider.
+- Anything outside that grammar (loops, branches, structs, `#define`) is kept as an exact token run and shown as a code node, so no program is rejected or changed.
+- Node positions are the only thing not in the code; they are stored next to it as `layout`.
 
-## How to work in here
+Known limits: comments are kept only when they sit on their own line before a statement or function; code is re-formatted to the canonical style when you edit from the graph; matrix `*` is not rewritten to `mul()` for HLSL; HLSL output has not been run through an HLSL compiler.
 
-1. Pick an issue in your track (`track:renderer`, `track:editor`, `track:ux-mobile`).
-2. Read [`CONTRACTS.md`](./CONTRACTS.md) for the public API your module exposes.
-3. Build behind your seam. Use the mock harnesses in `web/src/<your-track>/__mocks__/` so you don't block on another track shipping first.
-4. When your contract changes, update `CONTRACTS.md` in the same PR. **Contract changes need both owners' review.**
-5. Integration issues run last, against shipped contracts.
+## Layout
 
-## The 30-second demo
+| Path | What |
+|---|---|
+| `web/src/lang/` | compiler (`lang.ts`), block library (`stdlib.ts`), shader assembly/export (`build.ts`), graph view + edits (`graph.ts`) |
+| `web/src/gl/` | WebGL2 runner and thumbnails |
+| `web/src/ui/` | `Library`, `Editor`, `Graph`, `Code`, `Preview` |
+| `web/src/data/` | bundled shaders (`seeds.ts`), Supabase + drafts (`store.ts`) |
+| `supabase/schema.sql` | library table and access rules |
 
-Judge takes the phone, picks a template, drags a circle larger — sees the code change. Types `sin(` in the code — sees the canvas ripple. Toggles the lens stack — sees every step of the shader as a thumbnail. Hits share — gets a URL.
+## Run
 
-## Roles
+```
+cd web && npm install && npm run dev      # http://localhost:5173
+npm test                                  # compiler round-trip tests
+```
 
-- **Renderer + UX/Mobile/Demo** — andyhandev
-- **Editor/Parser** — zajalist
+## Deploy (Vercel + Supabase)
 
-See [`CONTRACTS.md`](./CONTRACTS.md) for the three interfaces that let everyone work in parallel.
+1. Supabase: create a project, run `supabase/schema.sql`, add your user and insert it into `owners` (see the end of that file).
+2. Vercel: project root `web/`, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+3. Sign in from the library footer ("Owner sign in"); the editor then shows **Publish**, which adds the open shader to the public library.
+
+Shaders in `web/src/data/seeds.ts` are always in the library, with or without Supabase.
+
+`backend/`, `docs/` and `handoff/` belong to the previous version of the site and are not used by this one.
