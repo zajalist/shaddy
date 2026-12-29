@@ -6,14 +6,28 @@ import { cpp } from '@codemirror/lang-cpp';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
 
-// Ink-on-paper highlighting: weight and one colour, not a rainbow.
-const ink = syntaxHighlighting(HighlightStyle.define([
-  { tag: [t.keyword, t.controlKeyword, t.modifier], fontWeight: '700' },
-  { tag: [t.typeName, t.standard(t.typeName)], color: '#0000d6' },
-  { tag: [t.number, t.bool], color: '#9a3412' },
-  { tag: [t.comment, t.lineComment, t.blockComment], color: '#767676', fontStyle: 'italic' },
-  { tag: t.processingInstruction, color: '#767676' },
-]));
+const ink = [
+  EditorView.theme({
+    '&': { backgroundColor: 'transparent', color: '#edeef0' },
+    '.cm-gutters': { backgroundColor: 'transparent', color: '#5a6169', border: 'none' },
+    '.cm-activeLine': { backgroundColor: 'rgba(255,255,255,0.035)' },
+    '.cm-activeLineGutter': { backgroundColor: 'transparent', color: '#b0b4ba' },
+    '.cm-cursor': { borderLeftColor: '#ffc53d' },
+    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'rgba(112,184,255,0.25) !important' },
+    '.cm-matchingBracket': { backgroundColor: 'rgba(255,255,255,0.12)', outline: 'none' },
+    '.cm-foldPlaceholder': { backgroundColor: '#272a2d', border: 'none', color: '#b0b4ba' },
+    '.cm-tooltip': { backgroundColor: '#1f2123', border: '1px solid #363a3f', borderRadius: '8px' },
+  }, { dark: true }),
+  syntaxHighlighting(HighlightStyle.define([
+    { tag: [t.keyword, t.controlKeyword, t.modifier], color: '#baa7ff' },
+    { tag: [t.typeName, t.standard(t.typeName)], color: '#70b8ff' },
+    { tag: [t.number, t.bool], color: '#ffc53d' },
+    { tag: [t.comment, t.lineComment, t.blockComment], color: '#696e77', fontStyle: 'italic' },
+    { tag: [t.function(t.variableName), t.function(t.definition(t.variableName))], color: '#3dd68c' },
+    { tag: [t.operator, t.punctuation, t.bracket], color: '#9ba1a6' },
+    { tag: t.processingInstruction, color: '#ff8dcc' },
+  ])),
+];
 
 interface Marks { sel: [number, number] | null; err: [number, number] | null }
 const setMarks = StateEffect.define<Marks>();

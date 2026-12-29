@@ -2,12 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, go } from '../main';
 import { parse, print, fns, SyntaxErr, type Doc, type Lang, type Spans } from '../lang/lang';
 import { assemble, exportSource } from '../lang/build';
-import { addBlock, nodeKey } from '../lang/graph';
+import { addBlock, nodeKey, setSlot } from '../lang/graph';
 import type { Block } from '../lang/stdlib';
 import type { GLError } from '../gl/renderer';
 import { STARTER, type Layout } from '../data/seeds';
 import { clearDraft, decodeShare, encodeShare, getShader, loadDraft, publish, saveDraft, supabase, unpublish } from '../data/store';
-import { Graph, Palette } from './Graph';
+import { Button, SegmentedControl } from '@radix-ui/themes';
+import { ArrowCounterClockwise, DownloadSimple, ImageSquare, LinkSimple, UploadSimple, Trash } from '@phosphor-icons/react';
+import { Graph } from './Graph';
+import { Palette, remember } from './Blocks';
 import { Code } from './Code';
 import { Preview } from './Preview';
 
@@ -26,7 +29,7 @@ export function Editor({ id }: { id: string | null }) {
   const [glErr, setGlErr] = useState<GLError | null>(null);
   const [toast, setToast] = useState('');
   const [image, setImage] = useState<TexImageSource | null>(null);
-  const [right, setRight] = useState(() => +(localStorage.getItem('shaddy:right') ?? 0) || 480);
+  const [right, setRight] = useState(() => +(localStorage.getItem('shaddy:right') ?? 0) || 440);
   const [owner, setOwner] = useState(false);
   const [hasDraft, setHasDraft] = useState(false);
   const base = useRef<{ title: string; code: string; layout: Layout } | null>(null);
@@ -75,10 +78,17 @@ export function Editor({ id }: { id: string | null }) {
     const r = f(parsed.doc);
     if (typeof r === 'string') setToast(r); else setCode(print(r, lang).text);
   };
-  const add = (b: Block) => {
+  const add = (b: Block, at?: { x: number; y: number }, wire?: { name: string; type: string }) => {
     if (!parsed.doc || !fn) return;
-    const r = addBlock(parsed.doc, fn.name, b);
-    setCode(print(r.doc, lang).text); setSel(r.key); setReveal((n) => n + 1);
+    const r = addBlock(parsed.doc, fn.name, b); let d = r.doc;
+    if (wire) {
+      const body = fns(d).find((f) => f.name === fn.name)!.body;
+      const idx = body.findIndex((s) => s.k === 'let' && s.id === r.key); const i = b.args.findIndex((a) => a.type === wire.type);
+      if (idx >= 0 && i >= 0) d = setSlot(d, fn.name, idx, 'a' + i, { k: 'id', v: wire.name });
+    }
+    remember(b);
+    setCode(print(d, lang).text); if (at) setLayout({ ...layout, [`${fn.name}/${r.key}`]: at });
+    setSel(r.key); setReveal((n) => n + 1);
   };
   const switchLang = (L: Lang) => {
     if (L === lang) return;
@@ -146,32 +156,32 @@ export function Editor({ id }: { id: string | null }) {
   return (
     <div className="editor">
       <header className="bar">
-        <Link to="/" className="logo">shaddy</Link>
+        <Link to="/" className="logo"><span className="logo-mark" />shaddy</Link>
         <input className="title-input" value={title} aria-label="Shader title" onChange={(e) => setTitle(e.target.value)} />
         <span className="grow" />
-        <div className="seg" role="group" aria-label="Code language">
-          <button aria-pressed={lang === 'glsl'} onClick={() => switchLang('glsl')}>GLSL</button>
-          <button aria-pressed={lang === 'hlsl'} onClick={() => switchLang('hlsl')}>HLSL</button>
-        </div>
-        <label className="btn">Picture<input type="file" accept="image/*" hidden onChange={pickImage} /></label>
-        {hasDraft && <button className="btn" onClick={reset}>Reset</button>}
-        <button className="btn" onClick={share}>Share</button>
-        <button className="btn" onClick={download}>Export .{lang}</button>
-        {owner && id && <button className="btn" onClick={doUnpublish}>Unpublish</button>}
-        {owner && <button className="btn primary" onClick={doPublish}>Publish</button>}
+        <SegmentedControl.Root size="1" value={lang} onValueChange={(v) => switchLang(v as Lang)} aria-label="Code language">
+          <SegmentedControl.Item value="glsl">GLSL</SegmentedControl.Item>
+          <SegmentedControl.Item value="hlsl">HLSL</SegmentedControl.Item>
+        </SegmentedControl.Root>
+        <Button size="2" variant="soft" color="gray" asChild><label><ImageSquare size={16} />Picture<input type="file" accept="image/*" hidden onChange={pickImage} /></label></Button>
+        {hasDraft && <Button size="2" variant="soft" color="gray" onClick={reset}><ArrowCounterClockwise size={16} />Reset</Button>}
+        <Button size="2" variant="soft" color="gray" onClick={share}><LinkSimple size={16} />Share</Button>
+        <Button size="2" variant="soft" color="gray" onClick={download}><DownloadSimple size={16} />Export .{lang}</Button>
+        {owner && id && <Button size="2" variant="soft" color="red" onClick={doUnpublish}><Trash size={16} />Unpublish</Button>}
+        {owner && <Button size="2" onClick={doPublish}><UploadSimple size={16} />Publish</Button>}
       </header>
-      <div className="work" style={{ gridTemplateColumns: `172px minmax(0, 1fr) 7px ${right}px` }}>
-        <Palette onAdd={add} />
+      <div className="work" style={{ gridTemplateColumns: `224px minmax(0, 1fr) 9px ${right}px` }}>
+        <Palette onAdd={(b) => add(b)} />
         <section className="graph-pane">
           <div className="tabs" role="tablist" aria-label="Functions">
             {list.map((f) => <button key={f.name} role="tab" aria-selected={f.name === fn?.name} onClick={() => { setFnName(f.name); setSel(null); }}>{f.name === 'mainImage' ? 'picture' : f.name}</button>)}
             <span className="grow" />
             <span className="mono dim sync">{parsed.err ? 'graph paused until the code parses' : 'graph = code'}</span>
           </div>
-          {fn ? <Graph fn={fn} lang={lang} layout={layout} sel={sel} locked={!parsed.doc} onSel={(k) => { setSel(k); if (k) setReveal((n) => n + 1); }} edit={edit} onLayout={setLayout} />
+          {fn ? <Graph fn={fn} lang={lang} layout={layout} sel={sel} locked={!parsed.doc} onSel={(k) => { setSel(k); if (k) setReveal((n) => n + 1); }} edit={edit} onLayout={setLayout} onAdd={add} />
             : <div className="graph empty dim">Write a function in the code and it appears here.</div>}
         </section>
-        <div className="split" onPointerDown={split} onDoubleClick={() => setRight(480)} role="separator" aria-orientation="vertical" aria-label="Resize graph and code" />
+        <div className="split" onPointerDown={split} onDoubleClick={() => setRight(440)} role="separator" aria-orientation="vertical" aria-label="Resize graph and code" />
         <section className="right">
           <Preview src={built.src} image={image} onError={setGlErr} />
           <Code value={code} sel={selRange} err={errRange} reveal={reveal} onChange={setCode} onCursor={onCursor} />

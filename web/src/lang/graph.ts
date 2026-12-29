@@ -3,7 +3,7 @@
 import { parseExpr, printExpr, printStmt, fns, type Doc, type Expr, type Fn, type Stmt, type Lang } from './lang';
 import { BLOCKS, BY_NAME, CAT_COLOR, CTOR_TITLE, argNames, type Block } from './stdlib';
 
-export const NODE_W = 208, HEAD_H = 30, ROW_H = 28, LINE_H = 15;
+export const NODE_W = 216, HEAD_H = 40, ROW_H = 28, LINE_H = 15, PAD = 6;
 
 export interface Slot {
   key: string; label: string; expr: Expr; text: string;
@@ -12,7 +12,7 @@ export interface Slot {
 }
 export interface NodeV {
   key: string; idx: number; kind: Stmt['k'] | 'in';
-  title: string; color: string; cat: string; doc: string;
+  title: string; color: string; cat: string; icon: string; doc: string;
   outs: { name: string; type?: string }[]; slots: Slot[]; raw: string[]; h: number;
 }
 export interface Wire { from: string; port: number; to: string; slot: number; type?: string }
@@ -75,7 +75,7 @@ export function viewFn(fn: Fn, L: Lang = 'glsl'): { nodes: NodeV[]; wires: Wire[
   const def = new Map<string, { key: string; port: number; type?: string }>();
   const ins = fn.params.filter((p) => !/\bout\b/.test(p.q));
   if (ins.length) {
-    nodes.push({ key: 'in', idx: -1, kind: 'in', title: fn.name === 'mainImage' ? 'Pixel' : 'Inputs', color: CAT_COLOR.Start!, cat: 'Start', doc: 'What this function is given.', outs: ins.map((p) => ({ name: p.name, type: p.type })), slots: [], raw: [], h: HEAD_H + ins.length * ROW_H });
+    nodes.push({ key: 'in', idx: -1, kind: 'in', title: fn.name === 'mainImage' ? 'Pixel' : 'Inputs', color: CAT_COLOR.Start!, cat: 'Start', icon: '', doc: 'What this function is given.', outs: ins.map((p) => ({ name: p.name, type: p.type })), slots: [], raw: [], h: HEAD_H + ins.length * ROW_H + PAD });
     ins.forEach((p, i) => def.set(p.name, { key: 'in', port: i, type: p.type }));
   }
   fn.body.forEach((s, idx) => {
@@ -86,8 +86,9 @@ export function viewFn(fn: Fn, L: Lang = 'glsl'): { nodes: NodeV[]; wires: Wire[
     const node: NodeV = {
       key, idx, kind: s.k, slots, raw: s.k === 'raw' ? printStmt(s, L).split('\n') : [],
       title: out && fn.name === 'mainImage' ? 'Screen' : title,
-      color: out || s.k === 'ret' ? '#17181a' : block ? CAT_COLOR[block.cat]! : CAT_COLOR.Math!,
+      color: '',
       cat: out ? 'Screen' : s.k === 'ret' ? 'Return' : s.k === 'raw' ? 'Code' : block?.cat ?? 'Math',
+      icon: block?.name ?? '',
       doc: block?.doc ?? '',
       outs: s.k === 'let' ? [{ name: s.id, type: s.type }] : s.k === 'ret' || out ? [] : w.slice(0, 1).map((name) => ({ name, type: def.get(name)?.type })),
       h: 0,
@@ -102,7 +103,7 @@ export function viewFn(fn: Fn, L: Lang = 'glsl'): { nodes: NodeV[]; wires: Wire[
       const seen = new Set<string>();
       for (const t of s.toks) if (def.has(t) && !seen.has(t) && !(w.includes(t) && !def.has(t))) { seen.add(t); const d = def.get(t)!; if (d.key !== key) wires.push({ from: d.key, port: d.port, to: key, slot: -1, type: d.type }); }
     }
-    node.h = HEAD_H + node.slots.length * ROW_H + (node.raw.length ? Math.min(node.raw.length, 10) * LINE_H + 12 : 0);
+    node.h = HEAD_H + node.slots.length * ROW_H + (node.raw.length ? Math.min(node.raw.length, 10) * LINE_H + 12 : 0) + PAD;
     nodes.push(node);
     for (const name of w) def.set(name, { key, port: 0, type: s.k === 'let' ? s.type : def.get(name)?.type });
   });
@@ -116,7 +117,7 @@ export function autoLayout(nodes: NodeV[], wires: Wire[]): Record<string, { x: n
   const last = nodes[nodes.length - 1];
   if (last && !last.outs.length) col.set(last.key, Math.max(...col.values()));
   const y = new Map<number, number>(); const out: Record<string, { x: number; y: number }> = {};
-  for (const n of nodes) { const c = col.get(n.key)!; const top = y.get(c) ?? 24; out[n.key] = { x: 24 + c * (NODE_W + 64), y: top }; y.set(c, top + n.h + 28); }
+  for (const n of nodes) { const c = col.get(n.key)!; const top = y.get(c) ?? 24; out[n.key] = { x: 24 + c * (NODE_W + 72), y: top }; y.set(c, top + n.h + 28); }
   return out;
 }
 

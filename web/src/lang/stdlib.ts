@@ -198,7 +198,8 @@ export const BLOCKS: Block[] = [
 export const BY_NAME = new Map(BLOCKS.filter((b) => b.name).map((b) => [b.name, b]));
 export const CATS = ['Start', 'Shape', 'Pattern', 'Light', 'Color', 'Picture', 'Move', '3D shape', '3D space', 'Camera', '3D light', 'Math'];
 export const CAT_COLOR: Record<string, string> = {
-  Start: '#555b66', Shape: '#0b7a5e', Pattern: '#0b7a5e', Light: '#a85f00', Color: '#b0336e', Picture: '#b0336e',
-  Move: '#2f5bea', '3D shape': '#0b7a5e', '3D space': '#2f5bea', Camera: '#2f5bea', '3D light': '#6b45c6', Math: '#555b66',
+  Start: '#9ba1a6', Shape: '#3dd68c', Pattern: '#8ecf5c', Light: '#ffc53d', Color: '#ff8dcc', Picture: '#e796f3',
+  Move: '#70b8ff', '3D shape': '#0bd8b6', '3D space': '#9eb1ff', Camera: '#75c7f0', '3D light': '#baa7ff', Math: '#b0b4ba',
+  Screen: '#ffffff', Return: '#ffffff', Code: '#b0b4ba',
 };
-export const TYPE_COLOR: Record<string, string> = { float: '#8a8f98', vec2: '#2f5bea', vec3: '#b0336e', vec4: '#6b45c6', int: '#8a8f98', bool: '#8a8f98' };
+export const TYPE_COLOR: Record<string, string> = { float: '#b0b4ba', int: '#b0b4ba', bool: '#b0b4ba', vec2: '#70b8ff', vec3: '#ff8dcc', vec4: '#baa7ff' };

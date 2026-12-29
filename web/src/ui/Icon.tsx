@@ -1,21 +1,36 @@
-// One line-drawn glyph per block family. All curves, one stroke weight.
-const PATHS: Record<string, string> = {
-  Start: 'M2 12c3 0 3-8 6-8s3 8 6 8 M8 4v8',
-  Shape: 'M6.5 6.5m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0 M9 13.5c3 .5 5-1.5 4.5-4.5',
-  Pattern: 'M2 4.5c2-2 4 2 6 0s4-2 6 0 M2 8c2-2 4 2 6 0s4-2 6 0 M2 11.5c2-2 4 2 6 0s4-2 6 0',
-  Light: 'M8 8m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M2 8c0-3.5 2.5-6 6-6 M14 8c0 3.5-2.5 6-6 6',
-  Color: 'M8 2c3 3.5 4.5 5.6 4.5 7.5a4.5 4.5 0 0 1-9 0C3.5 7.6 5 5.500 8 2z M6 10c0 1.200.8 2 2 2',
-  Picture: 'M2.5 5.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2z M2.5 11c2-4 3.5-4 5-1.5s3 1 6-2.5',
-  Move: 'M3 9.5a5 5 0 1 1 5 3.5 M8 13c-1.5 0-3-.8-4-2 M3.2 6.8l-.2 2.7 2.6-.6',
-  '3D shape': 'M8 8m-5.5 0a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0 M2.5 8c0 2.4 11 2.4 11 0 M8 2.5c-2.6 0-2.6 11 0 11',
-  '3D space': 'M8 8m-6 0a6 2.4 0 1 0 12 0a6 2.4 0 1 0-12 0 M8 2c1.4 0 2.4 2.7 2.4 6s-1 6-2.4 6-2.4-2.7-2.4-6 1-6 2.4-6',
-  Camera: 'M1.5 8c3-5.3 10-5.3 13 0c-3 5.3-10 5.3-13 0z M8 8m-2.2 0a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0',
-  '3D light': 'M4 4m-1.6 0a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0 M5.5 5c3 .8 5 3 5.8 6.5 M2 13.5c4-2.2 8-2.2 12 0 M6.5 3.5c3.5 0 6 1.5 7.5 4.5',
-  Math: 'M2 8h12 M2 11c1.5 0 1.5-6 3-6s1.5 6 3 6 1.5-6 3-6 1.5 6 3 6',
-  Screen: 'M2.5 5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2z M5 13.5c2-1 4-1 6 0',
-  Return: 'M13 4v2.5a3 3 0 0 1-3 3H3.5 M6 7l-2.5 2.5L6 12',
-  Code: 'M6 3.5c-2.2 0-.8 4.5-3 4.5 2.2 0 .8 4.5 3 4.5 M10 3.5c2.2 0 .8 4.5 3 4.5-2.2 0-.8 4.5-3 4.5',
+import {
+  Aperture, ArrowBendDownLeft, ArrowsClockwise, ArrowsOutCardinal, BoundingBox, Camera, Checkerboard, Circle, CircleHalf, CircleNotch,
+  Clock, Cloud, CloudFog, Code, Crosshair, Cube, Cursor, Drop, DropHalf, Eye, FilmStrip, Fire, Flower, Function as Fn, Globe, Gradient,
+  GridFour, HandGrabbing, Hash, Hexagon, Image, Intersect, Lightbulb, Lightning, LineSegment, MagnifyingGlassPlus, MathOperations,
+  Monitor, Moon, Mountains, Palette, Path, Pill, Planet, PlusCircle, Rainbow, Rows, Ruler, Shapes, Sliders, Sparkle, Spiral, Square,
+  SquaresFour, Stack, Star, Sun, SunDim, Target, Television, Unite, Exclude, VideoCamera, Waves, WaveSine, type Icon as PIcon,
+} from '@phosphor-icons/react';
+import { CAT_COLOR, type Block } from '../lang/stdlib';
+
+const CAT: Record<string, PIcon> = {
+  Start: Crosshair, Shape: Shapes, Pattern: Waves, Light: Sun, Color: Palette, Picture: Image, Move: ArrowsOutCardinal,
+  '3D shape': Cube, '3D space': Globe, Camera: VideoCamera, '3D light': Lightbulb, Math: MathOperations, Screen: Monitor, Return: ArrowBendDownLeft, Code: Code,
 };
-export function Icon({ name }: { name: string }) {
-  return <svg className="icon" viewBox="0 0 16 16" aria-hidden="true"><path d={PATHS[name] ?? PATHS.Math} /></svg>;
+const BLOCK: Record<string, PIcon> = {
+  screenUV: Crosshair, imageUV: BoundingBox, Time: Clock, Mouse: Cursor, Number: Hash, Colour: Drop, Point: Target,
+  slide: ArrowsOutCardinal, rotate: ArrowsClockwise, zoom: MagnifyingGlassPlus, tile: SquaresFour, swirl: Spiral, ripple: Waves, kaleidoscope: Flower, fisheye: Aperture,
+  circle: Circle, ring: CircleNotch, box: Square, star: Star, segment: LineSegment, distanceTo: Ruler,
+  smoothNoise: WaveSine, fbm: Cloud, cells: Hexagon, stripes: Rows, checker: Checkerboard,
+  glow: Sun, softGlow: SunDim, lightRays: Sparkle, neonRing: CircleNotch, neonLine: LineSegment, flare: Aperture, caustics: Waves, aurora: Moon, sparkles: Sparkle, pulse: WaveSine, flicker: Lightning,
+  tint: Drop, rainbow: Rainbow, gradient: Gradient, heat: Fire, addLight: PlusCircle, screenBlend: Stack, hueShift: Palette, saturation: DropHalf, contrast: CircleHalf,
+  brightness: SunDim, grayscale: CircleHalf, invert: CircleHalf, posterize: Stack, threshold: CircleHalf, duotone: DropHalf, tonemap: Sliders, vignette: Aperture, grain: FilmStrip, scanlines: Television,
+  image: Image, blur: DropHalf, bloom: Sparkle, edges: BoundingBox, sharpen: Lightning, colorSplit: Rainbow, pixelate: GridFour, lensWarp: Aperture, wobble: Waves,
+  sdSphere: Globe, sdBox: Cube, sdTorus: CircleNotch, sdCapsule: Pill, sdFloor: Mountains, join: Unite, melt: Unite, carve: Exclude, overlap: Intersect, hollow: CircleNotch, bumps: WaveSine,
+  move: ArrowsOutCardinal, repeat: GridFour, repeatFloor: SquaresFour, spin: ArrowsClockwise, tumble: ArrowsClockwise, twist: Spiral,
+  orbit: Planet, dolly: Path, crane: Path, handheld: HandGrabbing, dollyZoom: MagnifyingGlassPlus, cameraRay: Camera, tilt: ArrowsClockwise,
+  raymarch: Eye, glowMarch: Sun, hit: Target, hitPoint: Crosshair, normalAt: ArrowsOutCardinal, sunLight: Sun, lamp: Lightbulb, shine: Sparkle, rim: CircleHalf,
+  softShadow: Moon, contactShade: CircleHalf, lightHaze: CloudFog, fog: CloudFog, sky: Cloud, depth: Ruler,
+  Add: PlusCircle, Mix: Gradient, 'Mix colours': Gradient, 'Smooth step': WaveSine, 'Sine wave': WaveSine, Power: Fn,
+};
+export const blockIconKey = (b: Block) => b.name || b.label;
+
+export function BlockIcon({ cat, name, size = 16 }: { cat: string; name?: string; size?: number }) {
+  const I = (name && BLOCK[name]) || CAT[cat] || MathOperations;
+  const c = CAT_COLOR[cat] ?? '#b0b4ba';
+  return <span className="chip" style={{ color: c, width: size + 10, height: size + 10 }}><I size={size} weight="duotone" /></span>;
 }

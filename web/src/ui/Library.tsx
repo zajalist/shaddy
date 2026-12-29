@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from '../main';
+import { Button } from '@radix-ui/themes';
+import { Plus } from '@phosphor-icons/react';
+import { Link, go } from '../main';
 import { listShaders, supabase } from '../data/store';
 import type { Shader } from '../data/seeds';
 import { parse } from '../lang/lang';
 import { assemble } from '../lang/build';
 import { renderThumb } from '../gl/renderer';
 
-function Card({ s, delay, n }: { s: Shader; delay: number; n: number }) {
+function Card({ s, delay }: { s: Shader; delay: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [bad, setBad] = useState(false);
   useEffect(() => {
@@ -23,7 +25,7 @@ function Card({ s, delay, n }: { s: Shader; delay: number; n: number }) {
   return (
     <Link to={`/s/${s.id}`} className="card">
       <canvas ref={ref} width={480} height={270} aria-hidden="true" />
-      <span className="card-title"><span className="mono dim">{String(n).padStart(2, '0')}</span>{s.title}</span>
+      <span className="card-title">{s.title}</span>
       <span className="card-by mono dim">{bad ? 'could not render' : s.author}</span>
     </Link>
   );
@@ -62,13 +64,14 @@ export function Library() {
   return (
     <div className="library">
       <header className="bar">
-        <span className="logo">shaddy</span>
-        <span className="dim">light &amp; shaders from blocks or code</span>
+        <span className="logo"><span className="logo-mark" />shaddy</span>
+        <span className="dim tagline">Light and shaders, from blocks or code</span>
         <span className="grow" />
-        <Link to="/new" className="btn primary">New shader</Link>
+        <Button size="2" onClick={() => go('/new')}><Plus size={15} weight="bold" />New shader</Button>
       </header>
       <main className="grid">
-        {list?.map((s, i) => <Card key={s.id} s={s} n={i + 1} delay={i * 60} />)}
+        <h1 className="grid-title">Library</h1>
+        {list?.map((s, i) => <Card key={s.id} s={s} delay={i * 60} />)}
       </main>
       <footer className="foot dim"><Owner /></footer>
     </div>

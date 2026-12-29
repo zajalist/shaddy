@@ -1,34 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseExpr, type Doc, type Fn, type Lang } from '../lang/lang';
-import { BLOCKS, CATS, type Block } from '../lang/stdlib';
+import { CAT_COLOR, TYPE_COLOR, type Block } from '../lang/stdlib';
 import { NODE_W, HEAD_H, ROW_H, autoLayout, connect, disconnect, fmtNum, removeNode, setSlot, viewFn, type NodeV, type Slot } from '../lang/graph';
 import type { Layout } from '../data/seeds';
-import { Icon } from './Icon';
+import { BlockIcon } from './Icon';
+import { QuickAdd } from './Blocks';
 
-const shape = (t?: string) => (t && /vec/.test(t) ? ' round' : '');
+const tc = (t?: string) => ({ color: TYPE_COLOR[t ?? ''] ?? '#b0b4ba' });
 type Edit = (f: (d: Doc) => Doc | string) => void;
-
-export function Palette({ onAdd }: { onAdd: (b: Block) => void }) {
-  const [q, setQ] = useState('');
-  const hit = (b: Block) => !q || (b.label + ' ' + b.doc).toLowerCase().includes(q.toLowerCase());
-  return (
-    <aside className="palette">
-      <input type="search" placeholder="Find a block" aria-label="Find a block" value={q} onChange={(e) => setQ(e.target.value)} />
-      <div className="palette-list">
-        {CATS.map((c, i) => {
-          const items = BLOCKS.filter((b) => b.cat === c && hit(b));
-          if (!items.length) return null;
-          return (
-            <details key={c} open={!!q || i < 4}>
-              <summary><Icon name={c} />{c}<span className="mono dim">{items.length}</span></summary>
-              {items.map((b) => <button key={b.label + b.name} title={b.doc} onClick={() => onAdd(b)}>{b.label}</button>)}
-            </details>
-          );
-        })}
-      </div>
-    </aside>
-  );
-}
 
 function SlotRow({ n, sl, fnName, lang, edit, wiring }: { n: NodeV; sl: Slot; fnName: string; lang: Lang; edit: Edit; wiring: string | null }) {
   const [typing, setTyping] = useState<string | null>(null);
@@ -62,18 +41,18 @@ function SlotRow({ n, sl, fnName, lang, edit, wiring }: { n: NodeV; sl: Slot; fn
     <div className={cls} data-node={n.idx} data-slot={sl.kind === 'self' ? undefined : sl.key} data-type={sl.type}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onDoubleClick={() => sl.kind !== 'self' && setTyping(sl.text)}
       title={sl.kind === 'num' ? 'Drag to change. Double-click to type.' : sl.kind === 'self' ? undefined : 'Double-click to type. Drop a wire here to connect.'}>
-      {sl.kind === 'num' && ranged && <span className="fill" style={{ width: `calc((100% - 20px) * ${Math.min(1, Math.max(0, (v - sl.min!) / (sl.max! - sl.min!)))})` }} />}
-      <button className={`port in${sl.refs.length ? ' on' : ''}${shape(sl.type)}`} aria-label={sl.refs.length ? `Disconnect ${sl.label}` : `${sl.label} input`}
+      {sl.kind === 'num' && ranged && <span className="fill" style={{ width: `calc((100% - 12px) * ${Math.min(1, Math.max(0, (v - sl.min!) / (sl.max! - sl.min!)))})` }} />}
+      <button className={`port in${sl.refs.length ? ' on' : ''}`} style={tc(sl.type)} aria-label={sl.refs.length ? `Disconnect ${sl.label}` : `${sl.label} input`}
         onPointerDown={(e) => e.stopPropagation()} onClick={() => sl.kind === 'wire' && edit((d) => disconnect(d, fnName, n.idx, sl))} />
       <span className="label">{sl.label}</span>
       {sl.kind === 'color'
         ? <input type="color" value={hex()} aria-label={sl.label} onChange={(e) => fromHex(e.target.value)} onPointerDown={(e) => e.stopPropagation()} />
-        : <span className={sl.kind === 'wire' ? 'val var' : 'val mono'}>{sl.text}</span>}
+        : <span className={sl.kind === 'wire' ? 'val mono ref' : 'val mono'}>{sl.text}</span>}
     </div>
   );
 }
 
-export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | null; locked: boolean; onSel: (key: string | null) => void; edit: Edit; onLayout: (l: Layout) => void }) {
+export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | null; locked: boolean; onSel: (key: string | null) => void; edit: Edit; onLayout: (l: Layout) => void; onAdd: (b: Block, at: { x: number; y: number }, wire?: { name: string; type: string }) => void }) {
   const { fn, lang, edit } = p;
   const host = useRef<HTMLDivElement>(null);
   const { nodes, wires } = useMemo(() => viewFn(fn, lang), [fn, lang]);
@@ -81,13 +60,16 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
   const [view, setView] = useState({ x: 16, y: 16, k: 1 });
   const [moving, setMoving] = useState<{ key: string; x: number; y: number } | null>(null);
   const [wire, setWire] = useState<{ from: string; port: number; name: string; type: string; x: number; y: number } | null>(null);
+  const [pick, setPick] = useState<{ sx: number; sy: number; wx: number; wy: number; wire?: { name: string; type: string } } | null>(null);
+  const last = useRef({ x: 200, y: 160 });
+  const openPick = (cx: number, cy: number, wire?: { name: string; type: string }) => { if (p.locked) return; const b = host.current!.getBoundingClientRect(); const w = world({ clientX: cx, clientY: cy }); setPick({ sx: Math.min(cx - b.left, b.width - 340), sy: Math.min(cy - b.top, b.height - 380), wx: w.x, wy: w.y, wire }); };
   const pos = (key: string) => (moving?.key === key ? moving : p.layout[`${fn.name}/${key}`] ?? auto[key] ?? { x: 0, y: 0 });
   const world = (e: { clientX: number; clientY: number }) => { const b = host.current!.getBoundingClientRect(); return { x: (e.clientX - b.left - view.x) / view.k, y: (e.clientY - b.top - view.y) / view.k }; };
 
   const fit = () => {
     const b = host.current!.getBoundingClientRect(); if (!nodes.length || !b.width) return;
     const xs = nodes.map((n) => pos(n.key)); const w = Math.max(...xs.map((q) => q.x)) + NODE_W + 40; const h = Math.max(...nodes.map((n) => pos(n.key).y + n.h)) + 40;
-    const k = Math.min(1, Math.max(0.85, Math.min(b.width / w, b.height / h)));
+    const k = Math.min(1, Math.max(0.78, Math.min(b.width / w, b.height / h)));
     setView({ x: 16, y: 16, k });
   };
   useEffect(fit, [fn.name]);
@@ -134,12 +116,15 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
     const mv = (m: PointerEvent) => setWire((w) => (w ? { ...w, ...world(m) } : w));
     const up = (m: PointerEvent) => {
       removeEventListener('pointermove', mv); removeEventListener('pointerup', up); setWire(null);
-      const row = (document.elementFromPoint(m.clientX, m.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-slot]');
+      const el = document.elementFromPoint(m.clientX, m.clientY) as HTMLElement | null;
+      const row = el?.closest<HTMLElement>('[data-slot]');
       if (row) edit((d) => connect(d, fn.name, o.name, +row.dataset.node!, row.dataset.slot!, row.dataset.type));
+      else if (el && !el.closest('.node') && host.current!.contains(el) && o.type) openPick(m.clientX, m.clientY, { name: o.name, type: o.type });
     };
     addEventListener('pointermove', mv); addEventListener('pointerup', up);
   };
   const key = (e: React.KeyboardEvent) => {
+    if ((e.key === ' ' || e.key === 'Tab') && e.target === host.current) { e.preventDefault(); const b = host.current!.getBoundingClientRect(); openPick(b.left + last.current.x, b.top + last.current.y); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && p.sel && !p.locked) { const n = nodes.find((x) => x.key === p.sel); if (n && n.idx >= 0) { e.preventDefault(); edit((d) => removeNode(d, fn.name, n.idx)); p.onSel(null); } }
   };
 
@@ -147,25 +132,26 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
   const curve = (a: { x: number; y: number }, b: { x: number; y: number }) => { const dx = Math.max(36, Math.abs(b.x - a.x) / 2); return `M${a.x} ${a.y} C${a.x + dx} ${a.y} ${b.x - dx} ${b.y} ${b.x} ${b.y}`; };
 
   return (
-    <div className={`graph${p.locked ? ' locked' : ''}`} ref={host} tabIndex={0} onPointerDown={pan} onKeyDown={key} aria-label={`Block graph for ${fn.name}`}>
+    <div className={`graph${p.locked ? ' locked' : ''}`} ref={host} tabIndex={0} onPointerDown={pan} onKeyDown={key} onPointerMove={(e) => { const b = host.current!.getBoundingClientRect(); last.current = { x: e.clientX - b.left, y: e.clientY - b.top }; }}
+      onDoubleClick={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('world')) openPick(e.clientX, e.clientY); }} aria-label={`Block graph for ${fn.name}`}>
       <div className="world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
         <svg className="wires" aria-hidden="true">
-          {wires.map((w, i) => { const q = pos(w.to); const b = { x: q.x, y: q.y + (w.slot < 0 ? HEAD_H / 2 : HEAD_H + w.slot * ROW_H + ROW_H / 2) }; return <path key={i} d={curve(outAt(w.from, w.port), b)} className={p.sel === w.from || p.sel === w.to ? 'hot' : ''} />; })}
-          {wire && <path d={curve(outAt(wire.from, wire.port), wire)} className="hot" strokeDasharray="4 3" />}
+          {wires.map((w, i) => { const q = pos(w.to); const b = { x: q.x, y: q.y + (w.slot < 0 ? HEAD_H / 2 : HEAD_H + w.slot * ROW_H + ROW_H / 2) }; return <path key={i} d={curve(outAt(w.from, w.port), b)} stroke={TYPE_COLOR[w.type ?? ''] ?? '#b0b4ba'} className={p.sel === w.from || p.sel === w.to ? 'hot' : ''} />; })}
+          {wire && <path d={curve(outAt(wire.from, wire.port), wire)} stroke={TYPE_COLOR[wire.type] ?? '#b0b4ba'} className="hot" strokeDasharray="5 4" />}
         </svg>
         {nodes.map((n) => {
           const q = pos(n.key);
           return (
-            <div key={n.key} className={`node${p.sel === n.key ? ' sel' : ''}`} style={{ left: q.x, top: q.y, width: NODE_W }} onPointerDown={(e) => { e.stopPropagation(); p.onSel(n.key); host.current!.focus(); }}>
+            <div key={n.key} className={`node${p.sel === n.key ? ' sel' : ''}`} style={{ left: q.x, top: q.y, width: NODE_W, ['--c' as string]: CAT_COLOR[n.cat] ?? '#b0b4ba' }} onPointerDown={(e) => { e.stopPropagation(); p.onSel(n.key); host.current!.focus(); }}>
               <div className="head" onPointerDown={(e) => dragNode(e, n)} title={n.doc || undefined}>
-                <Icon name={n.cat} /><span className="title">{n.title}</span>
-                {n.kind !== 'in' && n.outs[0] && <span className="out var">{n.outs[0].name}</span>}
-                {n.kind !== 'in' && n.outs[0] && <button className={`port outp${shape(n.outs[0].type)}`} aria-label={`Drag a wire from ${n.outs[0].name}`} onPointerDown={(e) => dragWire(e, n, 0)} />}
+                <BlockIcon cat={n.cat} name={n.icon} size={15} /><span className="title">{n.title}</span>
+                {n.kind !== 'in' && n.outs[0] && <span className="out mono">{n.outs[0].name}</span>}
+                {n.kind !== 'in' && n.outs[0] && <button className="port outp" style={tc(n.outs[0].type)} aria-label={`Drag a wire from ${n.outs[0].name}`} onPointerDown={(e) => dragWire(e, n, 0)} />}
                 {n.idx >= 0 && !p.locked && <button className="del" aria-label={`Delete ${n.title}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => { edit((d) => removeNode(d, fn.name, n.idx)); p.onSel(null); }}>×</button>}
               </div>
               {n.kind === 'in' && n.outs.map((o, i) => (
-                <div className="row outrow" key={o.name}><span className="label mono">{o.type}</span><span className="val var">{o.name}</span>
-                  <button className={`port outp${shape(o.type)}`} aria-label={`Drag a wire from ${o.name}`} onPointerDown={(e) => dragWire(e, n, i)} /></div>
+                <div className="row outrow" key={o.name}><span className="label mono">{o.type}</span><span className="val mono">{o.name}</span>
+                  <button className="port outp" style={tc(o.type)} aria-label={`Drag a wire from ${o.name}`} onPointerDown={(e) => dragWire(e, n, i)} /></div>
               ))}
               {n.slots.map((sl) => <SlotRow key={sl.key} n={n} sl={sl} fnName={fn.name} lang={lang} edit={edit} wiring={wire ? wire.type : null} />)}
               {n.raw.length > 0 && <pre className="raw mono">{n.raw.slice(0, 10).join('\n')}</pre>}
@@ -173,6 +159,9 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
           );
         })}
       </div>
+      {pick && <QuickAdd x={Math.max(8, pick.sx)} y={Math.max(8, pick.sy)} type={pick.wire?.type} onClose={() => { setPick(null); host.current?.focus(); }}
+        onPick={(b) => { p.onAdd(b, { x: Math.round(pick.wx), y: Math.round(pick.wy) }, pick.wire); setPick(null); host.current?.focus(); }} />}
+      <div className="graph-hint">Double-click or press Space to add a block</div>
       <div className="graph-tools">
         <button onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
         <button onClick={() => zoom(0.8)} aria-label="Zoom out">−</button>

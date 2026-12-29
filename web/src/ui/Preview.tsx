@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { IconButton } from '@radix-ui/themes';
+import { ArrowCounterClockwise, Pause, Play } from '@phosphor-icons/react';
 import { Renderer, type GLError } from '../gl/renderer';
 
 export function Preview({ src, image, onError }: { src: string; image: TexImageSource | null; onError: (e: GLError | null) => void }) {
@@ -43,8 +45,8 @@ export function Preview({ src, image, onError }: { src: string; image: TexImageS
     <div className="preview">
       <canvas ref={canvas} onPointerMove={move} aria-label="Live preview of the shader" />
       <div className="preview-bar">
-        <button onClick={toggle}>{paused ? 'Play' : 'Pause'}</button>
-        <button onClick={restart}>Restart</button>
+        <IconButton size="1" variant="soft" color="gray" onClick={toggle} aria-label={paused ? 'Play' : 'Pause'}>{paused ? <Play size={14} weight="fill" /> : <Pause size={14} weight="fill" />}</IconButton>
+        <IconButton size="1" variant="soft" color="gray" onClick={restart} aria-label="Restart"><ArrowCounterClockwise size={14} /></IconButton>
         <span className="mono dim">{info.t.toFixed(1)} s · {info.w}×{info.h} · {info.fps} fps</span>
       </div>
     </div>
