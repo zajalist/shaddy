@@ -24,5 +24,5 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <Theme appearance="dark" accentColor="ruby" grayColor="mauve" radius="large" panelBackground="solid"><App /></Theme>,
+  <Theme appearance="dark" accentColor="gold" grayColor="sand" radius="large" panelBackground="solid"><App /></Theme>,
 );

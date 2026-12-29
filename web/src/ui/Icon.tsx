@@ -121,31 +121,38 @@ const BLOCK: Record<string, G> = {
 };
 export const blockIconKey = (b: Block) => b.name || b.label;
 
-export function BlockIcon({ cat, name, size = 18, bare }: { cat: string; name?: string; size?: number; bare?: boolean }) {
+export function BlockIcon({ cat, name, size = 20 }: { cat: string; name?: string; size?: number; bare?: boolean }) {
   const g = (name && BLOCK[name]) || FAMILY[cat] || FAMILY.Math!;
-  const svg = (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {g.f && <path d={g.f} fill="currentColor" stroke="none" opacity={0.22} />}
+  return (
+    <svg className="glyph" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke={CAT_COLOR[cat] ?? '#b9ab9b'} strokeWidth={1.25} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={g.d} />
     </svg>
   );
-  if (bare) return svg;
-  return <span className="chip" style={{ color: CAT_COLOR[cat] ?? '#b0b4ba', width: size + 12, height: size + 12 }}>{svg}</span>;
 }
 
-/** The Shaddy mark: a sphere whose shadow line is an S. Light on one side, shade on the other. */
-export function Logo({ size = 22 }: { size?: number }) {
+// The Shaddy mark: an eight-point khatam star cut like a gem, each facet
+// shaded by where it faces the light. A star from zellige, lit by a shader.
+const RAMP = ['#3a1114', '#6a2428', '#80311b', '#b56a3c', '#cf9555', '#ecc68f', '#f6ead2'];
+function facets(): { d: string; fill: string }[] {
+  const R = 15, r = R * 0.765, cx = 16, cy = 16, light = -Math.PI * 0.72;
+  const pt = (a: number, rad: number) => `${(cx + rad * Math.cos(a)).toFixed(2)} ${(cy + rad * Math.sin(a)).toFixed(2)}`;
+  const out: { d: string; fill: string }[] = [];
+  for (let k = 0; k < 8; k++) {
+    const a = (k * Math.PI) / 4 - Math.PI / 2;
+    for (const side of [-1, 1]) {
+      const b = a + (side * Math.PI) / 8;
+      const facing = a + side * 0.9; // the way this facet tilts
+      const t = 0.5 + 0.5 * Math.cos(facing - light);
+      out.push({ d: `M${cx} ${cy}L${pt(a, R)}L${pt(b, r)}z`, fill: RAMP[Math.min(RAMP.length - 1, Math.floor(t * RAMP.length))]! });
+    }
+  }
+  return out;
+}
+const FACETS = facets();
+export function Logo({ size = 24 }: { size?: number }) {
   return (
     <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true">
-      <defs>
-        <linearGradient id="shaddy-lit" x1="6" y1="4" x2="22" y2="28" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#ffe2d6" /><stop offset="0.42" stopColor="#f0506e" /><stop offset="1" stopColor="#7a1230" />
-        </linearGradient>
-      </defs>
-      <circle cx="16" cy="16" r="14" fill="#241016" />
-      <path d="M25.9 6.100C19 9.5 21.5 16 16 16S13 22.5 6.1 25.900A14 14 0 0 1 25.9 6.100z" fill="url(#shaddy-lit)" />
-      <path d="M27.6 11.500C22.5 13.6 23.6 19.2 18.8 19.900S14 25.3 9.4 28.3" fill="none" stroke="#f0506e" strokeOpacity="0.5" strokeWidth="1.4" strokeLinecap="round" />
-      <circle cx="16" cy="16" r="14" fill="none" stroke="#ffffff" strokeOpacity="0.16" strokeWidth="1" />
+      {FACETS.map((f, i) => <path key={i} d={f.d} fill={f.fill} stroke={f.fill} strokeWidth={0.4} strokeLinejoin="round" />)}
     </svg>
   );
 }

@@ -146,7 +146,7 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
           return (
             <div key={n.key} className={`node${p.sel === n.key ? ' sel' : ''}`} style={{ left: q.x, top: q.y, width: NODE_W, ['--c' as string]: CAT_COLOR[n.cat] ?? '#b0b4ba' }} onPointerDown={(e) => { e.stopPropagation(); p.onSel(n.key); host.current!.focus(); }}>
               <div className="head" onPointerDown={(e) => dragNode(e, n)} title={n.doc || undefined}>
-                <BlockIcon cat={n.cat} name={n.icon} size={18} /><span className="names"><span className="title">{n.title}</span><span className="family">{n.cat}</span></span>
+                <BlockIcon cat={n.cat} name={n.icon} size={22} /><span className="names"><span className="title">{n.title}</span><span className="family">{n.cat}</span></span>
                 {n.kind !== 'in' && n.outs[0] && <span className="out mono">{n.outs[0].name}</span>}
                 {n.kind !== 'in' && n.outs[0] && <button className="port outp" style={tc(n.outs[0].type)} aria-label={`Drag a wire from ${n.outs[0].name}`} onPointerDown={(e) => dragWire(e, n, 0)} />}
                 {n.idx >= 0 && !p.locked && <button className="del" aria-label={`Delete ${n.title}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => { edit((d) => removeNode(d, fn.name, n.idx)); p.onSel(null); }}>×</button>}
