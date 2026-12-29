@@ -131,41 +131,26 @@ export function BlockIcon({ cat, name, size = 20 }: { cat: string; name?: string
   );
 }
 
-// The Shaddy mark: an eight-point khatam star modelled as a low pyramid, lit
-// from the upper left, with the light snapped to four flat bands and an ink
-// outline. That snapping is cel shading, done the way a shader would do it.
-const BANDS = ['#4a1418', '#b5382f', '#e08a3c', '#f6c98f', '#fff7ec'];
-const INK = '#2a0c0e';
+// The Shaddy mark: an eight-point star, each point split into a lit half and
+// a shaded half. Two flat tones and an outline: the simplest picture of shading.
 function star() {
-  const R = 14.2, r = R * 0.62, h = 7, cx = 16, cy = 16;
-  const L = [-0.52, -0.62, 0.59];
-  const P = (a: number, rad: number): [number, number] => [rad * Math.cos(a), rad * Math.sin(a)];
-  const facets: { d: string; fill: string }[] = []; const rim: string[] = [];
+  const R = 13.6, r = R * 0.56, c = 16;
+  const at = (a: number, rad: number) => `${(c + rad * Math.cos(a)).toFixed(3)} ${(c + rad * Math.sin(a)).toFixed(3)}`;
+  const rim: string[] = []; let lit = '';
   for (let k = 0; k < 8; k++) {
     const a = (k * Math.PI) / 4 - Math.PI / 2;
-    const T = P(a, R);
-    for (const side of [-1, 1]) {
-      const V = P(a + (side * Math.PI) / 8, r);
-      // normal of the triangle (apex, tip, valley), flipped to face the viewer
-      let n = [T[1] * -h - -h * V[1], -h * V[0] - T[0] * -h, T[0] * V[1] - T[1] * V[0]];
-      if (n[2]! < 0) n = n.map((x) => -x);
-      const len = Math.hypot(n[0]!, n[1]!, n[2]!);
-      const lit = (n[0]! * L[0]! + n[1]! * L[1]! + n[2]! * L[2]!) / len;
-      const band = lit > 0.86 ? 4 : lit > 0.7 ? 3 : lit > 0.5 ? 2 : lit > 0.3 ? 1 : 0;
-      const f = (q: [number, number]) => `${(cx + q[0]).toFixed(2)} ${(cy + q[1]).toFixed(2)}`;
-      facets.push({ d: `M${cx} ${cy}L${f(T)}L${f(V)}z`, fill: BANDS[band]! });
-    }
-    const f = (q: [number, number]) => `${(cx + q[0]).toFixed(2)} ${(cy + q[1]).toFixed(2)}`;
-    rim.push(f(P(a - Math.PI / 8, r)), f(T));
+    rim.push(at(a - Math.PI / 8, r), at(a, R));
+    lit += `M${c} ${c}L${at(a - Math.PI / 8, r)}L${at(a, R)}z`;
   }
-  return { facets, rim: 'M' + rim.join('L') + 'z' };
+  return { rim: 'M' + rim.join('L') + 'z', lit };
 }
 const STAR = star();
 export function Logo({ size = 26 }: { size?: number }) {
   return (
     <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true">
-      <path d={STAR.rim} fill={INK} stroke={INK} strokeWidth={2.4} strokeLinejoin="round" />
-      {STAR.facets.map((f, i) => <path key={i} d={f.d} fill={f.fill} stroke={f.fill} strokeWidth={0.35} strokeLinejoin="round" />)}
+      <path d={STAR.rim} fill="#2a0c0e" stroke="#2a0c0e" strokeWidth={2.2} strokeLinejoin="round" />
+      <path d={STAR.rim} fill="#e08a3c" />
+      <path d={STAR.lit} fill="#fff7ec" />
     </svg>
   );
 }
