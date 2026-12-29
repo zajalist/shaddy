@@ -4,8 +4,8 @@ import { Library } from './ui/Library';
 import { Editor } from './ui/Editor';
 import { Theme } from '@radix-ui/themes';
 import '@radix-ui/themes/styles.css';
-import '@fontsource-variable/bricolage-grotesque';
-import '@fontsource-variable/martian-mono';
+import '@fontsource-variable/bricolage-grotesque/standard.css';
+import '@fontsource-variable/martian-mono/standard.css';
 import '@fontsource-variable/open-sans';
 import './styles.css';
 

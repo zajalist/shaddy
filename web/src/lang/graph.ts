@@ -3,7 +3,7 @@
 import { parseExpr, printExpr, printStmt, fns, type Doc, type Expr, type Fn, type Stmt, type Lang } from './lang';
 import { BLOCKS, BY_NAME, CAT_COLOR, CTOR_TITLE, SAMPLERS, argNames, type Block } from './stdlib';
 
-export const NODE_W = 236, HEAD_H = 50, ROW_H = 30, LINE_H = 15, PAD = 8;
+export const NODE_W = 212, HEAD_H = 40, ROW_H = 28, LINE_H = 15, PAD = 8, GAP = 56;
 
 export interface Slot {
   key: string; label: string; expr: Expr; text: string;
@@ -128,15 +128,107 @@ export function addBuffer(doc: Doc): { doc: Doc; name: string } | null {
   return { doc: { items }, name };
 }
 
-/** Left-to-right layout for nodes that have no saved position. */
-export function autoLayout(nodes: NodeV[], wires: Wire[]): Record<string, { x: number; y: number }> {
+export type Pos = Record<string, { x: number; y: number }>;
+const ROW_GAP = 22, BAND_GAP = 48;
+
+/** Left-to-right layout that wraps, like text, after `cols` columns. */
+export function autoLayout(nodes: NodeV[], wires: Wire[], cols = Infinity): Pos {
   const col = new Map<string, number>();
   for (const n of nodes) col.set(n.key, Math.max(0, ...wires.filter((w) => w.to === n.key).map((w) => (col.get(w.from) ?? 0) + 1)));
+  // A node with no inputs sits right before whatever first uses it, not at the far left.
+  for (const n of nodes) if (n.kind !== 'in' && !wires.some((w) => w.to === n.key)) { const use = wires.filter((w) => w.from === n.key).map((w) => col.get(w.to)!); if (use.length) col.set(n.key, Math.max(0, Math.min(...use) - 1)); }
   const last = nodes[nodes.length - 1];
   if (last && !last.outs.length) col.set(last.key, Math.max(...col.values()));
-  const y = new Map<number, number>(); const out: Record<string, { x: number; y: number }> = {};
-  for (const n of nodes) { const c = col.get(n.key)!; const top = y.get(c) ?? 24; out[n.key] = { x: 24 + c * (NODE_W + 76), y: top }; y.set(c, top + n.h + 28); }
+  const out: Pos = {}; const depth = Math.max(0, ...col.values());
+  let top = 0, bandH = 0;
+  for (let c = 0; c <= depth; c++) {
+    if (c && c % cols === 0) { top += bandH + BAND_GAP; bandH = 0; }
+    // Order each column by where its inputs come from, so wires cross less.
+    const pull = (n: NodeV) => { const ys = wires.filter((w) => w.to === n.key && out[w.from]).map((w) => out[w.from]!.y + w.port * ROW_H); return ys.length ? ys.reduce((x, y) => x + y, 0) / ys.length : Infinity; };
+    let y = top;
+    for (const n of nodes.filter((m) => col.get(m.key) === c).map((n) => [pull(n), n] as const).sort((x, z) => (x[0] === z[0] ? 0 : x[0] - z[0])).map(([, n]) => n)) { out[n.key] = { x: (c % cols) * (NODE_W + GAP), y }; y += n.h + ROW_GAP; }
+    bandH = Math.max(bandH, y - top - ROW_GAP);
+  }
   return out;
+}
+
+export function bounds(nodes: NodeV[], pos: Pos) {
+  const x = Math.min(...nodes.map((n) => pos[n.key]!.x)), y = Math.min(...nodes.map((n) => pos[n.key]!.y));
+  return { x, y, w: Math.max(...nodes.map((n) => pos[n.key]!.x)) + NODE_W - x, h: Math.max(...nodes.map((n) => pos[n.key]!.y + n.h)) - y };
+}
+
+/** The column count that lets the whole graph be shown largest in a w by h space. */
+export function bestCols(nodes: NodeV[], wires: Wire[], w: number, h: number): number {
+  let best = 3, top = 0;
+  for (let c = 2; c <= 12 && nodes.length; c++) {
+    const b = bounds(nodes, autoLayout(nodes, wires, c)); const k = Math.min(1, w / b.w, h / b.h);
+    if (k >= top * 0.97) { best = c; top = Math.max(top, k); }
+  }
+  return best;
+}
+
+/** Saved positions win. A node without one goes beside its input, in the first free spot. */
+export function positions(nodes: NodeV[], wires: Wire[], saved: Pos, cols: number): Pos {
+  if (!nodes.some((n) => saved[n.key])) return autoLayout(nodes, wires, cols);
+  const out: Pos = {};
+  for (const n of nodes) if (saved[n.key]) out[n.key] = saved[n.key]!;
+  for (const n of nodes) {
+    if (out[n.key]) continue;
+    const src = wires.filter((w) => w.to === n.key && out[w.from]).pop();
+    const at = src ? { x: out[src.from]!.x + NODE_W + GAP, y: out[src.from]!.y } : { x: 0, y: 0 };
+    while (nodes.some((m) => { const q = out[m.key]; return q && Math.abs(q.x - at.x) < NODE_W + 12 && at.y < q.y + m.h + 12 && q.y < at.y + n.h + 12; })) at.y += 14;
+    out[n.key] = at;
+  }
+  return out;
+}
+
+type Pt = { x: number; y: number };
+export const outPoint = (n: NodeV, q: Pt, port: number): Pt => ({ x: q.x + NODE_W, y: q.y + (n.kind === 'in' ? HEAD_H + port * ROW_H + ROW_H / 2 : HEAD_H / 2) });
+export const curve = (a: Pt, b: Pt) => { const dx = Math.max(28, Math.abs(b.x - a.x) / 2); return `M${a.x} ${a.y} C${a.x + dx} ${a.y} ${b.x - dx} ${b.y} ${b.x} ${b.y}`; };
+
+function rounded(p: Pt[], r = 12): string {
+  let d = `M${p[0]!.x} ${p[0]!.y}`;
+  for (let i = 1; i < p.length - 1; i++) {
+    const [a, b, c] = [p[i - 1]!, p[i]!, p[i + 1]!];
+    const la = Math.hypot(b.x - a.x, b.y - a.y), lc = Math.hypot(c.x - b.x, c.y - b.y), q = Math.min(r, la / 2, lc / 2);
+    if (q < 0.5) continue;
+    d += ` L${b.x - ((b.x - a.x) / la) * q} ${b.y - ((b.y - a.y) / la) * q} Q${b.x} ${b.y} ${b.x + ((c.x - b.x) / lc) * q} ${b.y + ((c.y - b.y) / lc) * q}`;
+  }
+  const e = p[p.length - 1]!; return `${d} L${e.x} ${e.y}`;
+}
+
+/** Wire paths: a simple curve when nothing is in the way, otherwise a route through free space. */
+export function routeWires(nodes: NodeV[], wires: Wire[], pos: Pos): string[] {
+  const rects = nodes.map((n) => ({ key: n.key, x: pos[n.key]!.x, y: pos[n.key]!.y, h: n.h }));
+  const hits = (x0: number, x1: number, y0: number, y1: number, m: number) => rects.some((r) => x1 > r.x - m && x0 < r.x + NODE_W + m && y1 > r.y - m && y0 < r.y + r.h + m);
+  const lanes: { from: string; x0: number; x1: number; y: number }[] = [];
+  return wires.map((w) => {
+    const si = nodes.findIndex((n) => n.key === w.from); const to = nodes.find((n) => n.key === w.to)!;
+    const a = outPoint(nodes[si]!, pos[w.from]!, w.port); const q = pos[w.to]!;
+    const b = { x: q.x, y: q.y + (w.slot < 0 ? HEAD_H / 2 : HEAD_H + w.slot * ROW_H + ROW_H / 2) };
+    if (b.x - a.x >= 24) {
+      const dx = Math.max(28, (b.x - a.x) / 2); let clear = true;
+      for (let i = 1; i < 24 && clear; i++) {
+        const t = i / 24, u = 1 - t;
+        const x = u * u * u * a.x + 3 * u * u * t * (a.x + dx) + 3 * u * t * t * (b.x - dx) + t * t * t * b.x, y = (u * u * u + 3 * u * u * t) * a.y + (3 * u * t * t + t * t * t) * b.y;
+        clear = !rects.some((r) => r.key !== w.from && r.key !== to.key && x > r.x - 3 && x < r.x + NODE_W + 3 && y > r.y - 3 && y < r.y + r.h + 3);
+      }
+      if (clear) return curve(a, b);
+    }
+    const nudge = ((si % 5) - 2) * 5; const xa = a.x + GAP / 2 + nudge, xb = b.x - GAP / 2 + nudge;
+    const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb);
+    let best: number | null = null, cost = Infinity;
+    const lo = Math.min(...rects.map((r) => r.y)) - 60, hi = Math.max(...rects.map((r) => r.y + r.h)) + 60;
+    for (let y = lo; y <= hi; y += 4) {
+      const c = Math.abs(y - a.y) + Math.abs(y - b.y); if (c >= cost) continue;
+      if (hits(x0, x1, y, y, 9) || lanes.some((l) => l.from !== w.from && l.x0 < x1 && l.x1 > x0 && Math.abs(l.y - y) < 7)) continue;
+      if (hits(xa, xa, Math.min(a.y, y), Math.max(a.y, y), 1) || hits(xb, xb, Math.min(b.y, y), Math.max(b.y, y), 1)) continue;
+      cost = c; best = y;
+    }
+    if (best === null) return curve(a, b);
+    lanes.push({ from: w.from, x0, x1, y: best });
+    return rounded([a, { x: xa, y: a.y }, { x: xa, y: best }, { x: xb, y: best }, { x: xb, y: b.y }, b]);
+  });
 }
 
 // ---- edits ----------------------------------------------------------------

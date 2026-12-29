@@ -8,7 +8,7 @@ import { BUILTIN_TEX, DEFAULT_TEX, builtinTexture, type GLError } from '../gl/re
 import { STARTER, type Layout } from '../data/seeds';
 import { clearDraft, decodeShare, encodeShare, getShader, loadDraft, loadTexture, publish, saveDraft, saveTexture, supabase, unpublish } from '../data/store';
 import { Button, Popover, SegmentedControl } from '@radix-ui/themes';
-import { ArrowCounterClockwise, DownloadSimple, ImageSquare, LinkSimple, Plus, UploadSimple, Trash } from '@phosphor-icons/react';
+import { ArrowCounterClockwise, Check, Warning, DownloadSimple, ImageSquare, LinkSimple, Plus, UploadSimple, Trash } from '@phosphor-icons/react';
 import { Graph } from './Graph';
 import { Palette, remember } from './Blocks';
 import { Logo } from './Icon';
@@ -87,7 +87,7 @@ export function Editor({ id }: { id: string | null }) {
     const r = f(parsed.doc);
     if (typeof r === 'string') setToast(r); else setCode(print(r, lang).text);
   };
-  const add = (b: Block, at?: { x: number; y: number }, wire?: { name: string; type: string }) => {
+  const add = (b: Block, at?: { x: number; y: number }, wire?: { name: string; type: string }, base?: Layout) => {
     if (!parsed.doc || !fn) return;
     const r = addBlock(parsed.doc, fn.name, b); let d = r.doc;
     if (wire) {
@@ -96,7 +96,7 @@ export function Editor({ id }: { id: string | null }) {
       if (idx >= 0 && i >= 0) d = setSlot(d, fn.name, idx, 'a' + i, { k: 'id', v: wire.name });
     }
     remember(b);
-    setCode(print(d, lang).text); if (at) setLayout({ ...layout, [`${fn.name}/${r.key}`]: at });
+    setCode(print(d, lang).text); if (at) setLayout({ ...(base ?? layout), [`${fn.name}/${r.key}`]: at });
     setSel(r.key); setReveal((n) => n + 1);
   };
   const switchLang = (L: Lang) => {
@@ -162,6 +162,7 @@ export function Editor({ id }: { id: string | null }) {
     <div className="editor">
       <header className="bar">
         <Link to="/" className="logo"><Logo />shaddy</Link>
+        <span className="slash" aria-hidden="true">/</span>
         <input className="title-input" value={title} aria-label="Shader title" onChange={(e) => setTitle(e.target.value)} />
         <span className="grow" />
         <SegmentedControl.Root size="1" value={lang} onValueChange={(v) => switchLang(v as Lang)} aria-label="Code language">
@@ -169,8 +170,8 @@ export function Editor({ id }: { id: string | null }) {
           <SegmentedControl.Item value="hlsl">HLSL</SegmentedControl.Item>
         </SegmentedControl.Root>
         <Popover.Root>
-          <Popover.Trigger><Button size="2" variant="soft" color="gray"><ImageSquare size={16} />Textures</Button></Popover.Trigger>
-          <Popover.Content width="340px" align="end">
+          <Popover.Trigger><Button aria-label="Textures" size="2" variant="soft" color="gray"><ImageSquare size={16} /><span className="lbl">Textures</span></Button></Popover.Trigger>
+          <Popover.Content width="372px" align="end">
             <div className="tex-list">
               {tex.map((t, i) => (
                 <div className="tex-row" key={i}>
@@ -187,20 +188,20 @@ export function Editor({ id }: { id: string | null }) {
             </div>
           </Popover.Content>
         </Popover.Root>
-        {hasDraft && <Button size="2" variant="soft" color="gray" onClick={reset}><ArrowCounterClockwise size={16} />Reset</Button>}
-        <Button size="2" variant="soft" color="gray" onClick={share}><LinkSimple size={16} />Share</Button>
-        <Button size="2" variant="soft" color="gray" onClick={download}><DownloadSimple size={16} />Export .{lang}</Button>
-        {owner && id && <Button size="2" variant="soft" color="red" onClick={doUnpublish}><Trash size={16} />Unpublish</Button>}
-        {owner && <Button size="2" onClick={doPublish}><UploadSimple size={16} />Publish</Button>}
+        {hasDraft && <Button size="2" variant="soft" color="gray" onClick={reset} aria-label="Reset"><ArrowCounterClockwise size={16} /><span className="lbl">Reset</span></Button>}
+        <Button size="2" variant="soft" color="gray" onClick={share} aria-label="Share"><LinkSimple size={16} /><span className="lbl">Share</span></Button>
+        <Button size="2" variant="soft" color="gray" onClick={download} aria-label={`Export .${lang}`}><DownloadSimple size={16} /><span className="lbl">Export</span></Button>
+        {owner && id && <Button size="2" variant="soft" color="red" onClick={doUnpublish}><Trash size={16} /><span className="lbl">Unpublish</span></Button>}
+        {owner && <Button size="2" onClick={doPublish}><UploadSimple size={16} /><span className="lbl">Publish</span></Button>}
       </header>
-      <div className="work" style={{ gridTemplateColumns: `224px minmax(0, 1fr) 9px ${right}px` }}>
+      <div className="work" style={{ gridTemplateColumns: `256px minmax(0, 1fr) 9px ${right}px` }}>
         <Palette onAdd={(b) => add(b)} />
         <section className="graph-pane">
           <div className="tabs" role="tablist" aria-label="Functions">
             {list.map((f) => <button key={f.name} role="tab" aria-selected={f.name === fn?.name} onClick={() => { setFnName(f.name); setSel(null); }}>{f.name === 'mainImage' ? 'Image' : f.name.replace(/^buffer([A-D])$/, 'Buffer $1')}</button>)}
             {list.filter((f) => /^buffer[A-D]$/.test(f.name)).length < 4 && <button className="add-buffer" onClick={() => edit((d) => { const r = addBuffer(d); if (!r) return 'All four buffers are in use'; setFnName(r.name); setSel(null); return r.doc; })}><Plus size={12} weight="bold" />Buffer</button>}
             <span className="grow" />
-            <span className="mono dim sync">{parsed.err ? 'graph paused until the code parses' : 'graph = code'}</span>
+            {parsed.err && <span className="paused">Paused until the code parses</span>}
           </div>
           {fn ? <Graph fn={fn} lang={lang} layout={layout} sel={sel} locked={!parsed.doc} onSel={(k) => { setSel(k); if (k) setReveal((n) => n + 1); }} edit={edit} onLayout={setLayout} onAdd={add} />
             : <div className="graph empty dim">Write a function in the code and it appears here.</div>}
@@ -209,7 +210,7 @@ export function Editor({ id }: { id: string | null }) {
         <section className="right">
           <Preview passes={built.passes} textures={textures} onError={setGlErr} />
           <Code value={code} sel={selRange} err={errRange} reveal={reveal} onChange={setCode} onCursor={onCursor} />
-          <div className={`status mono${status ? ' bad' : ''}`} role="status">{status || 'Compiles. Edit either side; the other follows.'}</div>
+          <div className={`status${status ? ' bad' : ''}`} role="status">{status ? <Warning size={14} weight="fill" /> : <Check size={13} weight="bold" />}<span>{status || 'Compiles'}</span></div>
         </section>
       </div>
       {toast && <div className="toast" role="status">{toast}</div>}

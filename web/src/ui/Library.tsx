@@ -5,9 +5,11 @@ import { Link, go } from '../main';
 import { listShaders, supabase } from '../data/store';
 import { Logo } from './Icon';
 import type { Shader } from '../data/seeds';
-import { parse } from '../lang/lang';
+import { fns, parse } from '../lang/lang';
 import { assemble } from '../lang/build';
 import { renderThumb } from '../gl/renderer';
+
+const count = (code: string) => { try { const n = fns(parse(code).doc).reduce((t, f) => t + f.body.length, 0); return `${n} blocks`; } catch { return ''; } };
 
 function Card({ s, delay }: { s: Shader; delay: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -27,7 +29,7 @@ function Card({ s, delay }: { s: Shader; delay: number }) {
     <Link to={`/s/${s.id}`} className="card">
       <canvas ref={ref} width={480} height={270} aria-hidden="true" />
       <span className="card-title">{s.title}</span>
-      <span className="card-by mono dim">{bad ? 'could not render' : s.author}</span>
+      <span className="card-by">{bad ? 'could not render' : [s.author !== 'shaddy' && s.author, count(s.code)].filter(Boolean).join(', ')}</span>
     </Link>
   );
 }

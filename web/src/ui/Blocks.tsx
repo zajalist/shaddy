@@ -1,11 +1,12 @@
 // Finding blocks: a browsable sidebar and a quick-add menu that opens at the cursor.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollArea, TextField, Kbd } from '@radix-ui/themes';
-import { MagnifyingGlass, CaretRight } from '@phosphor-icons/react';
+import { MagnifyingGlass } from '@phosphor-icons/react';
 import { BLOCKS, CATS, type Block } from '../lang/stdlib';
 import { BlockIcon, blockIconKey } from './Icon';
 
 const VISIBLE = BLOCKS.filter((b) => b.cat);
+export const DRAG_TYPE = 'application/x-shaddy-block';
 const RECENT = 'shaddy:recent';
 export const remember = (b: Block) => { try { const r = [b.label, ...recent().filter((x) => x !== b.label)].slice(0, 6); localStorage.setItem(RECENT, JSON.stringify(r)); } catch { /* ignore */ } };
 const recent = (): string[] => { try { return JSON.parse(localStorage.getItem(RECENT) ?? '[]'); } catch { return []; } };
@@ -34,8 +35,8 @@ function Item({ b, active, detail, onPick, onHover }: { b: Block; active?: boole
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (active) ref.current?.scrollIntoView({ block: 'nearest' }); }, [active]);
   return (
-    <button ref={ref} className={`block-item${active ? ' active' : ''}`} onClick={() => onPick(b)} onPointerEnter={() => onHover?.(b)} onFocus={() => onHover?.(b)} title={detail ? undefined : b.doc}>
-      <BlockIcon cat={b.cat} name={blockIconKey(b)} size={20} />
+    <button ref={ref} draggable={!detail} onDragStart={(e) => { e.dataTransfer.setData(DRAG_TYPE, String(BLOCKS.indexOf(b))); e.dataTransfer.effectAllowed = 'copy'; }} className={`block-item${active ? ' active' : ''}`} onClick={() => onPick(b)} onPointerEnter={() => onHover?.(b)} onFocus={() => onHover?.(b)} title={detail ? undefined : b.doc}>
+      <BlockIcon cat={b.cat} name={blockIconKey(b)} size={22} />
       <span className="block-text"><span className="block-name">{b.label}</span>{detail && <span className="block-doc">{b.doc}</span>}</span>
       {detail && <span className="block-cat">{b.cat}</span>}
     </button>
@@ -44,7 +45,7 @@ function Item({ b, active, detail, onPick, onHover }: { b: Block; active?: boole
 
 export function Palette({ onAdd }: { onAdd: (b: Block) => void }) {
   const [q, setQ] = useState('');
-  const [open, setOpen] = useState<Record<string, boolean>>({ Start: true, Light: true });
+  const [cat, setCat] = useState('Light');
   const [hover, setHover] = useState<Block | null>(null);
   const found = useMemo(() => (q ? searchBlocks(q) : null), [q]);
   return (
@@ -55,23 +56,20 @@ export function Palette({ onAdd }: { onAdd: (b: Block) => void }) {
           <TextField.Slot><MagnifyingGlass size={15} /></TextField.Slot>
         </TextField.Root>
       </div>
-      <ScrollArea scrollbars="vertical" className="palette-list">
-        {found ? (found.length ? found.map((b) => <Item key={b.label + b.name} b={b} onPick={onAdd} onHover={setHover} />) : <p className="empty-note">No block matches “{q}”.</p>)
-          : CATS.map((c) => {
-            const items = VISIBLE.filter((b) => b.cat === c);
-            return (
-              <section key={c}>
-                <button className="cat" aria-expanded={!!open[c]} onClick={() => setOpen({ ...open, [c]: !open[c] })}>
-                  <CaretRight size={11} weight="bold" className="caret" /><BlockIcon cat={c} size={20} /><span>{c}</span><span className="count">{items.length}</span>
-                </button>
-                {open[c] && items.map((b) => <Item key={b.label + b.name} b={b} onPick={onAdd} onHover={setHover} />)}
-              </section>
-            );
-          })}
-      </ScrollArea>
-      <div className="palette-info">
-        {hover ? <><strong>{hover.label}</strong><span>{hover.doc}</span>{hover.args.length > 0 && <span className="mono">{hover.args.map((a) => a.name).join(' · ')}</span>}</>
-          : <span>Press <Kbd>Space</Kbd> on the graph to add a block right where you are.</span>}
+      <div className="palette-body">
+        <nav className="rail" aria-label="Block families">
+          {CATS.map((c) => <button key={c} className="cat" aria-pressed={!found && c === cat} onClick={() => { setCat(c); setQ(''); }}><BlockIcon cat={c} size={22} /><span>{c}</span></button>)}
+        </nav>
+        <div className="palette-side">
+          <ScrollArea scrollbars="vertical" className="palette-list">
+            <h2>{found ? 'Results' : cat}</h2>
+            {(found ?? VISIBLE.filter((b) => b.cat === cat)).map((b) => <Item key={b.label + b.name} b={b} onPick={onAdd} onHover={setHover} />)}
+            {found && !found.length && <p className="empty-note">No block matches “{q}”.</p>}
+          </ScrollArea>
+          <div className="palette-info">
+            {hover ? <><strong>{hover.label}</strong><span>{hover.doc}</span></> : <span>Drag a block onto the graph, or click it to add it.</span>}
+          </div>
+        </div>
       </div>
     </aside>
   );
