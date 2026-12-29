@@ -2,6 +2,9 @@ import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Library } from './ui/Library';
 import { Editor } from './ui/Editor';
+import '@fontsource/fragment-mono/400.css';
+import '@fontsource/stix-two-text/400-italic.css';
+import '@fontsource/stix-two-text/600-italic.css';
 import './styles.css';
 
 export function go(to: string) { history.pushState(null, '', to); dispatchEvent(new PopStateEvent('popstate')); }

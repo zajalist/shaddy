@@ -3,6 +3,17 @@ import { EditorView, basicSetup } from 'codemirror';
 import { Annotation, StateEffect, StateField, type Range } from '@codemirror/state';
 import { Decoration, type DecorationSet } from '@codemirror/view';
 import { cpp } from '@codemirror/lang-cpp';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { tags as t } from '@lezer/highlight';
+
+// Ink-on-paper highlighting: weight and one colour, not a rainbow.
+const ink = syntaxHighlighting(HighlightStyle.define([
+  { tag: [t.keyword, t.controlKeyword, t.modifier], fontWeight: '700' },
+  { tag: [t.typeName, t.standard(t.typeName)], color: '#0000d6' },
+  { tag: [t.number, t.bool], color: '#9a3412' },
+  { tag: [t.comment, t.lineComment, t.blockComment], color: '#767676', fontStyle: 'italic' },
+  { tag: t.processingInstruction, color: '#767676' },
+]));
 
 interface Marks { sel: [number, number] | null; err: [number, number] | null }
 const setMarks = StateEffect.define<Marks>();
@@ -34,7 +45,7 @@ export function Code(p: { value: string; sel: [number, number] | null; err: [num
   useEffect(() => {
     const v = new EditorView({
       parent: host.current!, doc: p.value,
-      extensions: [basicSetup, cpp(), marks, EditorView.lineWrapping, EditorView.updateListener.of((u) => {
+      extensions: [basicSetup, cpp(), ink, marks, EditorView.lineWrapping, EditorView.updateListener.of((u) => {
         const ext = u.transactions.some((t) => t.annotation(External));
         if (u.docChanged && !ext) cb.current.onChange(u.state.doc.toString());
         if ((u.selectionSet || u.docChanged) && !ext && u.view.hasFocus) cb.current.onCursor(u.state.selection.main.head);

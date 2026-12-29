@@ -12,7 +12,7 @@ export interface Slot {
 }
 export interface NodeV {
   key: string; idx: number; kind: Stmt['k'] | 'in';
-  title: string; color: string; doc: string;
+  title: string; color: string; cat: string; doc: string;
   outs: { name: string; type?: string }[]; slots: Slot[]; raw: string[]; h: number;
 }
 export interface Wire { from: string; port: number; to: string; slot: number; type?: string }
@@ -75,7 +75,7 @@ export function viewFn(fn: Fn, L: Lang = 'glsl'): { nodes: NodeV[]; wires: Wire[
   const def = new Map<string, { key: string; port: number; type?: string }>();
   const ins = fn.params.filter((p) => !/\bout\b/.test(p.q));
   if (ins.length) {
-    nodes.push({ key: 'in', idx: -1, kind: 'in', title: fn.name === 'mainImage' ? 'Pixel' : 'Inputs', color: CAT_COLOR.Start!, doc: 'What this function is given.', outs: ins.map((p) => ({ name: p.name, type: p.type })), slots: [], raw: [], h: HEAD_H + ins.length * ROW_H });
+    nodes.push({ key: 'in', idx: -1, kind: 'in', title: fn.name === 'mainImage' ? 'Pixel' : 'Inputs', color: CAT_COLOR.Start!, cat: 'Start', doc: 'What this function is given.', outs: ins.map((p) => ({ name: p.name, type: p.type })), slots: [], raw: [], h: HEAD_H + ins.length * ROW_H });
     ins.forEach((p, i) => def.set(p.name, { key: 'in', port: i, type: p.type }));
   }
   fn.body.forEach((s, idx) => {
@@ -87,6 +87,7 @@ export function viewFn(fn: Fn, L: Lang = 'glsl'): { nodes: NodeV[]; wires: Wire[
       key, idx, kind: s.k, slots, raw: s.k === 'raw' ? printStmt(s, L).split('\n') : [],
       title: out && fn.name === 'mainImage' ? 'Screen' : title,
       color: out || s.k === 'ret' ? '#17181a' : block ? CAT_COLOR[block.cat]! : CAT_COLOR.Math!,
+      cat: out ? 'Screen' : s.k === 'ret' ? 'Return' : s.k === 'raw' ? 'Code' : block?.cat ?? 'Math',
       doc: block?.doc ?? '',
       outs: s.k === 'let' ? [{ name: s.id, type: s.type }] : s.k === 'ret' || out ? [] : w.slice(0, 1).map((name) => ({ name, type: def.get(name)?.type })),
       h: 0,
