@@ -68,10 +68,10 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
   const pos = (key: string) => (moving?.key === key ? moving : p.layout[`${fn.name}/${key}`] ?? auto[key] ?? { x: 0, y: 0 });
   const world = (e: { clientX: number; clientY: number }) => { const b = host.current!.getBoundingClientRect(); return { x: (e.clientX - b.left - view.x) / view.k, y: (e.clientY - b.top - view.y) / view.k }; };
 
-  const fit = (floor = 0.3) => {
+  const fit = (floor = 0.15) => {
     const b = host.current!.getBoundingClientRect(); if (!nodes.length || !b.width) return;
     const xs = nodes.map((n) => pos(n.key)); const w = Math.max(...xs.map((q) => q.x)) + NODE_W + 40; const h = Math.max(...nodes.map((n) => pos(n.key).y + n.h)) + 40;
-    const k = Math.min(1, Math.max(floor, Math.min(b.width / w, b.height / h)));
+    const k = Math.min(1, Math.max(floor, Math.min((b.width - 32) / (w - 40), (b.height - 32) / (h - 40))));
     setView({ x: 16, y: 16, k });
   };
   useEffect(() => fit(0.78), [fn.name]);
