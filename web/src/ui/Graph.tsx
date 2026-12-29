@@ -68,13 +68,13 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
   const pos = (key: string) => (moving?.key === key ? moving : p.layout[`${fn.name}/${key}`] ?? auto[key] ?? { x: 0, y: 0 });
   const world = (e: { clientX: number; clientY: number }) => { const b = host.current!.getBoundingClientRect(); return { x: (e.clientX - b.left - view.x) / view.k, y: (e.clientY - b.top - view.y) / view.k }; };
 
-  const fit = () => {
+  const fit = (floor = 0.3) => {
     const b = host.current!.getBoundingClientRect(); if (!nodes.length || !b.width) return;
     const xs = nodes.map((n) => pos(n.key)); const w = Math.max(...xs.map((q) => q.x)) + NODE_W + 40; const h = Math.max(...nodes.map((n) => pos(n.key).y + n.h)) + 40;
-    const k = Math.min(1, Math.max(0.78, Math.min(b.width / w, b.height / h)));
+    const k = Math.min(1, Math.max(floor, Math.min(b.width / w, b.height / h)));
     setView({ x: 16, y: 16, k });
   };
-  useEffect(fit, [fn.name]);
+  useEffect(() => fit(0.78), [fn.name]);
 
   const pan = (e: React.PointerEvent) => {
     if (e.target !== e.currentTarget && !(e.target as HTMLElement).classList.contains('world')) return;
@@ -167,8 +167,8 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
       <div className="graph-tools">
         <button onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
         <button onClick={() => zoom(0.8)} aria-label="Zoom out">−</button>
-        <button onClick={fit}>Fit</button>
-        <button onClick={() => { p.onLayout(Object.fromEntries(Object.entries(p.layout).filter(([k]) => !k.startsWith(fn.name + '/')))); setTimeout(fit); }}>Tidy</button>
+        <button onClick={() => fit()}>Fit</button>
+        <button onClick={() => { p.onLayout(Object.fromEntries(Object.entries(p.layout).filter(([k]) => !k.startsWith(fn.name + '/')))); setTimeout(() => fit()); }}>Tidy</button>
       </div>
     </div>
   );
