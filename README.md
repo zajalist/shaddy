@@ -40,7 +40,7 @@ npm test                                  # compiler round-trip tests
 ## Deploy (Vercel + Supabase)
 
 1. Supabase: create a project, run `supabase/schema.sql`, add your user and insert it into `owners` (see the end of that file).
-2. Vercel: project root `web/`, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+2. Vercel: works with the project root at the repository or at `web/`; set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
 3. Sign in from the library footer ("Owner sign in"); the editor then shows **Publish**, which adds the open shader to the public library.
 
 Shaders in `web/src/data/seeds.ts` are always in the library, with or without Supabase.
