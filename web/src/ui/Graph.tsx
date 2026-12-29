@@ -5,8 +5,9 @@ import { NODE_W, HEAD_H, ROW_H, autoLayout, connect, disconnect, fmtNum, removeN
 import type { Layout } from '../data/seeds';
 import { BlockIcon } from './Icon';
 import { QuickAdd } from './Blocks';
+import { X } from '@phosphor-icons/react';
 
-const tc = (t?: string) => ({ color: TYPE_COLOR[t ?? ''] ?? '#b0b4ba' });
+const tc = (t?: string) => ({ color: TYPE_COLOR[t ?? ''] ?? '#6b7178' });
 type Edit = (f: (d: Doc) => Doc | string) => void;
 
 function SlotRow({ n, sl, fnName, lang, edit, wiring }: { n: NodeV; sl: Slot; fnName: string; lang: Lang; edit: Edit; wiring: string | null }) {
@@ -138,18 +139,18 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
       onDoubleClick={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('world')) openPick(e.clientX, e.clientY); }} aria-label={`Block graph for ${fn.name}`}>
       <div className="world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
         <svg className="wires" aria-hidden="true">
-          {wires.map((w, i) => { const q = pos(w.to); const b = { x: q.x, y: q.y + (w.slot < 0 ? HEAD_H / 2 : HEAD_H + w.slot * ROW_H + ROW_H / 2) }; return <path key={i} d={curve(outAt(w.from, w.port), b)} stroke={TYPE_COLOR[w.type ?? ''] ?? '#b0b4ba'} className={p.sel === w.from || p.sel === w.to ? 'hot' : ''} />; })}
-          {wire && <path d={curve(outAt(wire.from, wire.port), wire)} stroke={TYPE_COLOR[wire.type] ?? '#b0b4ba'} className="hot" strokeDasharray="5 4" />}
+          {wires.map((w, i) => { const q = pos(w.to); const b = { x: q.x, y: q.y + (w.slot < 0 ? HEAD_H / 2 : HEAD_H + w.slot * ROW_H + ROW_H / 2) }; return <path key={i} d={curve(outAt(w.from, w.port), b)} stroke={TYPE_COLOR[w.type ?? ''] ?? '#6b7178'} className={p.sel === w.from || p.sel === w.to ? 'hot' : ''} />; })}
+          {wire && <path d={curve(outAt(wire.from, wire.port), wire)} stroke={TYPE_COLOR[wire.type] ?? '#6b7178'} className="hot" strokeDasharray="5 4" />}
         </svg>
         {nodes.map((n) => {
           const q = pos(n.key);
           return (
-            <div key={n.key} className={`node${p.sel === n.key ? ' sel' : ''}`} style={{ left: q.x, top: q.y, width: NODE_W, ['--c' as string]: CAT_COLOR[n.cat] ?? '#b0b4ba' }} onPointerDown={(e) => { e.stopPropagation(); p.onSel(n.key); host.current!.focus(); }}>
+            <div key={n.key} className={`node${p.sel === n.key ? ' sel' : ''}`} style={{ left: q.x, top: q.y, width: NODE_W, ['--c' as string]: CAT_COLOR[n.cat] ?? '#6b7178' }} onPointerDown={(e) => { e.stopPropagation(); p.onSel(n.key); host.current!.focus(); }}>
               <div className="head" onPointerDown={(e) => dragNode(e, n)} title={n.doc || undefined}>
-                <BlockIcon cat={n.cat} name={n.icon} size={22} /><span className="names"><span className="title">{n.title}</span><span className="family">{n.cat}</span></span>
+                <BlockIcon cat={n.cat} name={n.icon} size={28} /><span className="names"><span className="title">{n.title}</span><span className="family">{n.cat}</span></span>
                 {n.kind !== 'in' && n.outs[0] && <span className="out mono">{n.outs[0].name}</span>}
                 {n.kind !== 'in' && n.outs[0] && <button className="port outp" style={tc(n.outs[0].type)} aria-label={`Drag a wire from ${n.outs[0].name}`} onPointerDown={(e) => dragWire(e, n, 0)} />}
-                {n.idx >= 0 && !p.locked && <button className="del" aria-label={`Delete ${n.title}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => { edit((d) => removeNode(d, fn.name, n.idx)); p.onSel(null); }}>×</button>}
+                {n.idx >= 0 && !p.locked && <button className="del" aria-label={`Delete ${n.title}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => { edit((d) => removeNode(d, fn.name, n.idx)); p.onSel(null); }}><X size={10} weight="bold" /></button>}
               </div>
               {n.kind === 'in' && n.outs.map((o, i) => (
                 <div className="row outrow" key={o.name}><span className="label mono">{o.type}</span><span className="val mono">{o.name}</span>

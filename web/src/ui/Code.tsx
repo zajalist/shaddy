@@ -8,24 +8,21 @@ import { tags as t } from '@lezer/highlight';
 
 const ink = [
   EditorView.theme({
-    '&': { backgroundColor: 'transparent', color: '#e8e6df' },
-    '.cm-gutters': { backgroundColor: 'transparent', color: '#6b5d55', border: 'none' },
-    '.cm-activeLine': { backgroundColor: 'rgba(255,255,255,0.035)' },
-    '.cm-activeLineGutter': { backgroundColor: 'transparent', color: '#b0b4ba' },
-    '.cm-cursor': { borderLeftColor: '#cf9555' },
-    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'rgba(207,149,85,0.25) !important' },
-    '.cm-matchingBracket': { backgroundColor: 'rgba(255,255,255,0.12)', outline: 'none' },
-    '.cm-foldPlaceholder': { backgroundColor: '#2a1a1f', border: 'none', color: '#b0b4ba' },
-    '.cm-tooltip': { backgroundColor: '#261517', border: '1px solid #363a3f', borderRadius: '8px' },
-  }, { dark: true }),
+    '&': { backgroundColor: '#ffffff', color: '#23282d' },
+    '.cm-gutters': { backgroundColor: '#ffffff', color: '#a3a8ae', border: 'none' },
+    '.cm-activeLine': { backgroundColor: 'rgba(35,40,45,0.035)' },
+    '.cm-activeLineGutter': { backgroundColor: 'transparent', color: '#23282d' },
+    '.cm-cursor': { borderLeftColor: '#6a2428' },
+    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'rgba(207,149,85,0.3) !important' },
+    '.cm-matchingBracket': { backgroundColor: 'rgba(207,149,85,0.3)', outline: 'none' },
+  }),
   syntaxHighlighting(HighlightStyle.define([
-    { tag: [t.keyword, t.controlKeyword, t.modifier], color: '#cf9555' },
-    { tag: [t.typeName, t.standard(t.typeName)], color: '#d08a92' },
-    { tag: [t.number, t.bool], color: '#e3b23c' },
-    { tag: [t.comment, t.lineComment, t.blockComment], color: '#7d6f66', fontStyle: 'italic' },
-    { tag: [t.function(t.variableName), t.function(t.definition(t.variableName))], color: '#f1e4cf' },
-    { tag: [t.operator, t.punctuation, t.bracket], color: '#94867a' },
-    { tag: t.processingInstruction, color: '#d2734a' },
+    { tag: [t.keyword, t.controlKeyword, t.modifier], color: '#6a2428', fontWeight: '600' },
+    { tag: [t.typeName, t.standard(t.typeName)], color: '#a8431f' },
+    { tag: [t.number, t.bool], color: '#b06a1c' },
+    { tag: [t.comment, t.lineComment, t.blockComment], color: '#8a9098', fontStyle: 'italic' },
+    { tag: [t.operator, t.punctuation, t.bracket], color: '#6f767e' },
+    { tag: t.processingInstruction, color: '#a8431f' },
   ])),
 ];
 

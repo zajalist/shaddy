@@ -6,6 +6,7 @@ import { Theme } from '@radix-ui/themes';
 import '@radix-ui/themes/styles.css';
 import '@fontsource-variable/bricolage-grotesque';
 import '@fontsource-variable/martian-mono';
+import '@fontsource-variable/open-sans';
 import './styles.css';
 
 export function go(to: string) { history.pushState(null, '', to); dispatchEvent(new PopStateEvent('popstate')); }
@@ -24,5 +25,5 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <Theme appearance="dark" accentColor="gold" grayColor="sand" radius="large" panelBackground="solid"><App /></Theme>,
+  <Theme appearance="light" accentColor="ruby" grayColor="sand" radius="large" panelBackground="solid"><App /></Theme>,
 );

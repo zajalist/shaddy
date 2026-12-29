@@ -1,7 +1,7 @@
 // Shaddy's own icon set: 24px grid, one stroke weight, built from arcs and
 // curves, with an optional soft fill. One glyph per block where it helps,
 // otherwise the glyph of the block's family.
-import { CAT_COLOR, type Block } from '../lang/stdlib';
+import type { Block } from '../lang/stdlib';
 
 type G = { d: string; f?: string };
 const c = (x: number, y: number, r: number) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
@@ -27,7 +27,7 @@ const NOISE = 'M2.5 14c2-6 3.5-6 5 0s3 4 4.5-2 3-7 4.5-1 3 5 5-2';
 const FAMILY: Record<string, G> = {
   Start: { d: c(12, 12, 6) + 'M12 2.500v3M12 18.500v3M2.5 12h3M18.5 12h3', f: c(12, 12, 2.2) },
   Shape: { d: c(9.5, 9.5, 5.5) + rr(11, 11, 9, 2), f: rr(11, 11, 9, 2) },
-  Pattern: { d: 'M3 7c3-3 6 3 9 0s6-3 9 0M3 12c3-3 6 3 9 0s6-3 9 0M3 17c3-3 6 3 9 0s6-3 9 0' },
+  Pattern: { d: 'M3 7c3-3 6 3 9 0s6-3 9 0M3 12c3-3 6 3 9 0s6-3 9 0M3 17c3-3 6 3 9 0s6-3 9 0', f: 'M3 7c3-3 6 3 9 0s6-3 9 0v5c-3-3-6 3-9 0s-6-3-9 0z' },
   Light: SUNG,
   Color: { d: DROP + 'M9 14.500a3 3 0 0 0 3 3', f: DROP },
   Picture: { d: FRAME + 'M3 16c3-5 5.5-5 8-1.5 2.5 3 4.5 1 10-4.5' + c(8, 9, 1.5), f: 'M3 16c3-5 5.5-5 8-1.5 2.5 3 4.5 1 10-4.500v7.500a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' },
@@ -124,35 +124,48 @@ export const blockIconKey = (b: Block) => b.name || b.label;
 export function BlockIcon({ cat, name, size = 20 }: { cat: string; name?: string; size?: number; bare?: boolean }) {
   const g = (name && BLOCK[name]) || FAMILY[cat] || FAMILY.Math!;
   return (
-    <svg className="glyph" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke={CAT_COLOR[cat] ?? '#b9ab9b'} strokeWidth={1.25} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className="glyph" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={1.5} data-cat={cat} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {g.f && <path className="glyph-fill" d={g.f} stroke="none" />}
       <path d={g.d} />
     </svg>
   );
 }
 
-// The Shaddy mark: an eight-point khatam star cut like a gem, each facet
-// shaded by where it faces the light. A star from zellige, lit by a shader.
-const RAMP = ['#3a1114', '#6a2428', '#80311b', '#b56a3c', '#cf9555', '#ecc68f', '#f6ead2'];
-function facets(): { d: string; fill: string }[] {
-  const R = 15, r = R * 0.765, cx = 16, cy = 16, light = -Math.PI * 0.72;
-  const pt = (a: number, rad: number) => `${(cx + rad * Math.cos(a)).toFixed(2)} ${(cy + rad * Math.sin(a)).toFixed(2)}`;
-  const out: { d: string; fill: string }[] = [];
+// The Shaddy mark: an eight-point khatam star modelled as a low pyramid, lit
+// from the upper left, with the light snapped to four flat bands and an ink
+// outline. That snapping is cel shading, done the way a shader would do it.
+const BANDS = ['#4a1418', '#b5382f', '#e08a3c', '#f6c98f', '#fff7ec'];
+const INK = '#2a0c0e';
+function star() {
+  const R = 14.2, r = R * 0.62, h = 7, cx = 16, cy = 16;
+  const L = [-0.52, -0.62, 0.59];
+  const P = (a: number, rad: number): [number, number] => [rad * Math.cos(a), rad * Math.sin(a)];
+  const facets: { d: string; fill: string }[] = []; const rim: string[] = [];
   for (let k = 0; k < 8; k++) {
     const a = (k * Math.PI) / 4 - Math.PI / 2;
+    const T = P(a, R);
     for (const side of [-1, 1]) {
-      const b = a + (side * Math.PI) / 8;
-      const facing = a + side * 0.9; // the way this facet tilts
-      const t = 0.5 + 0.5 * Math.cos(facing - light);
-      out.push({ d: `M${cx} ${cy}L${pt(a, R)}L${pt(b, r)}z`, fill: RAMP[Math.min(RAMP.length - 1, Math.floor(t * RAMP.length))]! });
+      const V = P(a + (side * Math.PI) / 8, r);
+      // normal of the triangle (apex, tip, valley), flipped to face the viewer
+      let n = [T[1] * -h - -h * V[1], -h * V[0] - T[0] * -h, T[0] * V[1] - T[1] * V[0]];
+      if (n[2]! < 0) n = n.map((x) => -x);
+      const len = Math.hypot(n[0]!, n[1]!, n[2]!);
+      const lit = (n[0]! * L[0]! + n[1]! * L[1]! + n[2]! * L[2]!) / len;
+      const band = lit > 0.86 ? 4 : lit > 0.7 ? 3 : lit > 0.5 ? 2 : lit > 0.3 ? 1 : 0;
+      const f = (q: [number, number]) => `${(cx + q[0]).toFixed(2)} ${(cy + q[1]).toFixed(2)}`;
+      facets.push({ d: `M${cx} ${cy}L${f(T)}L${f(V)}z`, fill: BANDS[band]! });
     }
+    const f = (q: [number, number]) => `${(cx + q[0]).toFixed(2)} ${(cy + q[1]).toFixed(2)}`;
+    rim.push(f(P(a - Math.PI / 8, r)), f(T));
   }
-  return out;
+  return { facets, rim: 'M' + rim.join('L') + 'z' };
 }
-const FACETS = facets();
-export function Logo({ size = 24 }: { size?: number }) {
+const STAR = star();
+export function Logo({ size = 26 }: { size?: number }) {
   return (
     <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true">
-      {FACETS.map((f, i) => <path key={i} d={f.d} fill={f.fill} stroke={f.fill} strokeWidth={0.4} strokeLinejoin="round" />)}
+      <path d={STAR.rim} fill={INK} stroke={INK} strokeWidth={2.4} strokeLinejoin="round" />
+      {STAR.facets.map((f, i) => <path key={i} d={f.d} fill={f.fill} stroke={f.fill} strokeWidth={0.35} strokeLinejoin="round" />)}
     </svg>
   );
 }

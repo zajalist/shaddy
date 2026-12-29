@@ -209,8 +209,8 @@ export const SAMPLERS = ['iChannel0', 'iChannel1', 'iChannel2', 'iChannel3', 'iB
 export const BY_NAME = new Map(BLOCKS.filter((b) => b.name).map((b) => [b.name, b]));
 export const CATS = ['Start', 'Shape', 'Pattern', 'Light', 'Color', 'Picture', 'Buffer', 'Move', '3D shape', '3D space', 'Camera', '3D light', 'Math'];
 export const CAT_COLOR: Record<string, string> = {
-  Start: '#b9ab9b', Shape: '#4fa58f', Pattern: '#86b26d', Light: '#e3b23c', Color: '#d08a92', Picture: '#d2734a', Buffer: '#dd9a6c',
-  Move: '#7b98dd', '3D shape': '#45a896', '3D space': '#93a6e3', Camera: '#74b4cc', '3D light': '#ac93cb', Math: '#b9ab9b',
-  Screen: '#e8e6df', Return: '#e8e6df', Code: '#b9ab9b',
+  Start: '#6b7178', Shape: '#1f8a70', Pattern: '#5b8f3a', Light: '#c98a12', Color: '#b8506a', Picture: '#c2562d', Buffer: '#c8703f',
+  Move: '#3f63c9', '3D shape': '#1f8f7d', '3D space': '#5a72cf', Camera: '#2f8db0', '3D light': '#7d5bb5', Math: '#6b7178',
+  Screen: '#6a2428', Return: '#6a2428', Code: '#6b7178',
 };
-export const TYPE_COLOR: Record<string, string> = { float: '#b9ab9b', int: '#b9ab9b', bool: '#b9ab9b', vec2: '#7b98dd', vec3: '#d08a92', vec4: '#ac93cb', sampler2D: '#d2734a' };
+export const TYPE_COLOR: Record<string, string> = { float: '#6b7178', int: '#6b7178', bool: '#6b7178', vec2: '#3f63c9', vec3: '#b8506a', vec4: '#7d5bb5', sampler2D: '#c2562d' };
