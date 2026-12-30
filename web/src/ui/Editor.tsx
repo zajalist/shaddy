@@ -120,21 +120,22 @@ const takeFile = (i: number, f: File | undefined) => { if (!f || !/^(image|video
   };
 
   // One undo history for both sides. Quick runs of edits (a slider drag, typing) count as one step.
-  const past = useRef<string[]>([]); const future = useRef<string[]>([]); const lastCode = useRef<string | null>(null); const lastAt = useRef(0); const jump = useRef(false); const typed = useRef(false);
+  type Step = { code: string; layout: Layout };
+  const past = useRef<Step[]>([]); const future = useRef<Step[]>([]); const lastLayout = useRef<Layout>(layout); const lastCode = useRef<string | null>(null); const lastAt = useRef(0); const jump = useRef(false); const typed = useRef(false);
   const [, bump] = useState(0);
   useEffect(() => {
     if (!ready) return;
-    const now = Date.now(); const prev = lastCode.current; lastCode.current = code;
+    const now = Date.now(); const prev = lastCode.current, was = lastLayout.current; lastCode.current = code; lastLayout.current = layout;
     if (jump.current) { jump.current = false; return; }
-    if (prev === null || prev === code) return;
+    if (prev === null || (prev === code && was === layout)) return;
     // Typing and slider drags merge; every other graph edit is its own step.
     const still = typed.current || (prev.length < 20000 && prev.replace(/[\d.-]+/g, '0') === code.replace(/[\d.-]+/g, '0')); typed.current = false;
-    if (!still || now - lastAt.current > 500 || !past.current.length) past.current = [...past.current.slice(-199), prev];
+    if (!still || now - lastAt.current > 500 || !past.current.length) past.current = [...past.current.slice(-199), { code: prev, layout: was }];
     lastAt.current = now; future.current = []; bump((n) => n + 1);
-  }, [code, ready]);
-  const step = (from: { current: string[] }, to: { current: string[] }) => {
-    const c = from.current.pop(); if (c === undefined) return;
-    to.current.push(code); jump.current = true; lastAt.current = 0;
+  }, [code, layout, ready]);
+  const step = (from: { current: Step[] }, to: { current: Step[] }) => {
+    const s = from.current.pop(); if (!s) return; const c = s.code;
+    to.current.push({ code, layout }); setLayout(s.layout); jump.current = true; lastAt.current = 0;
     if (/\bfloat[234]\b/.test(c) !== /\bvec[234]\b/.test(c)) setLang(/\bfloat[234]\b/.test(c) ? 'hlsl' : 'glsl');
     setCode(c); bump((n) => n + 1);
   };
@@ -258,7 +259,7 @@ const takeFile = (i: number, f: File | undefined) => { if (!f || !/^(image|video
           {fn && (noteText(fn.note) || noting) && <div className="about">
             <Note className="about-text" text={noteText(fn.note)} label="About this graph" editing={noting} onEdit={(on) => setNoting(on && !!parsed.doc)} onSave={(t) => edit((d) => setNote(d, fn.name, null, t))} />
           </div>}
-          {fn ? <Graph fn={fn} lang={lang} layout={layout} sel={sel} locked={!parsed.doc} onSel={(k) => { setSel(k); if (k) setReveal((n) => n + 1); }} edit={edit} onLayout={setLayout} onAdd={add} />
+          {fn ? <Graph fn={fn} lang={lang} layout={layout} sel={sel} locked={!parsed.doc} onSel={(k) => { setSel(k); if (k) setReveal((n) => n + 1); }} edit={edit} onLayout={setLayout} onNote={setToast} onAdd={add} />
             : <div className="graph empty dim">Write a function in the code and it appears here.</div>}
         </section>
         <div className="split" onPointerDown={split} onDoubleClick={() => setRight(440)} role="separator" aria-orientation="vertical" aria-label="Resize graph and code" />

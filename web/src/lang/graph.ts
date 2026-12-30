@@ -1,6 +1,6 @@
 // The graph is a *view* of a function body, plus edit operations that return
 // a new document. Nothing here stores anything the code does not also say.
-import { parseExpr, printExpr, printStmt, fns, type Doc, type Expr, type Fn, type Stmt, type Lang } from './lang';
+import { parse, parseExpr, printExpr, printStmt, fns, type Doc, type Expr, type Fn, type Stmt, type Lang } from './lang';
 import { BLOCKS, BY_NAME, CAT_COLOR, CTOR_TITLE, SAMPLERS, argNames, type Block } from './stdlib';
 
 export const NODE_W = 212, HEAD_H = 40, ROW_H = 28, LINE_H = 15, PAD = 8, GAP = 56;
@@ -383,12 +383,53 @@ export function pullOut(doc: Doc, fnName: string, idx: number, slot: Slot): Doc 
   return setSlot(mapFn(doc, fnName, (f) => ({ ...f, body: [...f.body.slice(0, idx), s, ...f.body.slice(idx)] })), fnName, idx + 1, slot.key, { k: 'id', v: id });
 }
 
-/** A copy of a block, right after it. Only blocks that make a value can be copied. */
-export function duplicate(doc: Doc, fnName: string, idx: number): Doc | string {
-  const fn = fns(doc).find((f) => f.name === fnName)!; const s = fn.body[idx];
-  if (s?.k !== 'let') return 'Only blocks that make a value can be copied';
-  const copy: Stmt = { ...s, id: freeName(fn, s.id.replace(/\d+$/, '') || s.id), note: [] };
-  return mapFn(doc, fnName, (f) => ({ ...f, body: [...f.body.slice(0, idx + 1), copy, ...f.body.slice(idx + 1)] }));
+const renameExpr = (e: Expr, m: Map<string, string>): Expr => {
+  const go = (x: Expr) => renameExpr(x, m);
+  switch (e.k) {
+    case 'id': return m.has(e.v) ? { ...e, v: m.get(e.v)! } : e;
+    case 'call': return { ...e, a: e.a.map(go) };
+    case 'bin': return { ...e, l: go(e.l), r: go(e.r) };
+    case 'un': case 'post': case 'mem': return { ...e, e: go(e.e) };
+    case 'idx': return { ...e, e: go(e.e), i: go(e.i) };
+    case 'tern': return { ...e, c: go(e.c), a: go(e.a), b: go(e.b) };
+    default: return e;
+  }
+};
+
+/** Put statements into a function under fresh names. Wires between them stay between the copies. */
+function insertCopies(doc: Doc, fnName: string, stmts: Stmt[], at: number): { doc: Doc; keys: string[] } {
+  let fn = fns(doc).find((f) => f.name === fnName)!;
+  const names = new Map<string, string>(); const keys: string[] = []; let idx = at;
+  for (const s of stmts) {
+    let copy: Stmt = s.k === 'raw' ? { ...s, toks: s.toks.map((t) => names.get(t) ?? t) } : s.k === 'set' ? { ...s, target: renameExpr(s.target, names), e: renameExpr(s.e, names) } : s.e ? withExpr(s, renameExpr(s.e, names)) : s;
+    if (copy.k === 'let') { const id = freeName(fn, copy.id.replace(/\d+$/, '') || copy.id); names.set(copy.id, id); copy = { ...copy, id }; keys.push(id); }
+    fn = { ...fn, body: [...fn.body.slice(0, idx), copy, ...fn.body.slice(idx)] }; idx++;
+  }
+  return { doc: mapFn(doc, fnName, () => fn), keys };
+}
+
+/** Copy blocks, right after the last of them. Only blocks that make a value can be copied. */
+export function duplicate(doc: Doc, fnName: string, idxs: number[]): { doc: Doc; keys: string[]; from: string[] } | string {
+  const body = fns(doc).find((f) => f.name === fnName)!.body;
+  const lets = [...idxs].sort((a, b) => a - b).filter((i) => body[i]?.k === 'let');
+  if (!lets.length) return 'Only blocks that make a value can be copied';
+  const from = lets.map((i) => (body[i] as { id: string }).id);
+  return { ...insertCopies(doc, fnName, lets.map((i) => body[i]!), lets[lets.length - 1]! + 1), from };
+}
+
+/** The clipboard holds plain code, so blocks can be pasted into any shader or any text editor. */
+export const copyText = (doc: Doc, fnName: string, idxs: number[], L: Lang): string => {
+  const body = fns(doc).find((f) => f.name === fnName)!.body;
+  return [...idxs].sort((a, b) => a - b).map((i) => body[i]!).filter((s) => s?.k === 'let').map((s) => [...s.note.map((n) => '//' + n), printStmt(s, L)].join('\n')).join('\n');
+};
+export function pasteText(doc: Doc, fnName: string, text: string): { doc: Doc; keys: string[] } | string {
+  const L: Lang = /\bfloat[234]\b/.test(text) ? 'hlsl' : 'glsl';
+  let stmts: Stmt[];
+  try { stmts = fns(parse(`void f() {\n${text}\n}`, L).doc)[0]?.body.filter((s) => s.k === 'let') ?? []; } catch { return 'That is not something I can turn into blocks'; }
+  if (!stmts.length) return 'There are no blocks on the clipboard';
+  const fn = fns(doc).find((f) => f.name === fnName)!; const outs = new Set(fn.params.filter((p) => /\bout\b/.test(p.q)).map((p) => p.name));
+  const last = fn.body[fn.body.length - 1];
+  return insertCopies(doc, fnName, stmts, last && (last.k === 'ret' || writes(last).some((n) => outs.has(n))) ? fn.body.length - 1 : fn.body.length);
 }
 
 /** Nudge every slider and colour in the program at random. Structure stays the same. */

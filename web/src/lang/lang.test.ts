@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parse, print, parseExpr, printExpr, fns, type Lang } from './lang';
 import { BLOCKS, BY_NAME } from './stdlib';
 import { assemble, exportSource } from './build';
-import { addBlock, addBuffer, connect, duplicate, noteText, pullOut, removeNode, setNote, setSlot, shuffle, viewFn } from './graph';
+import { addBlock, addBuffer, connect, copyText, duplicate, noteText, pasteText, pullOut, removeNode, setNote, setSlot, shuffle, viewFn } from './graph';
 import { existsSync } from 'node:fs';
 import { thumbName } from '../data/thumbs';
 import { STARTER } from '../data/seeds';
@@ -132,7 +132,14 @@ describe('comments and helpers', () => {
     const slot = viewFn(fns(doc)[0]!).nodes[2]!.slots[0]!;
     const out = pullOut(doc, 'mainImage', 1, slot) as typeof doc;
     expect(print(out).text).toContain('vec2 rotate1 = rotate(uv, 0.5);\n  float light = glow(rotate1, 0.05);');
-    expect(print(duplicate(doc, 'mainImage', 1) as typeof doc).text).toContain('float light2 = glow(rotate(uv, 0.5), 0.05);');
+    const twin = duplicate(doc, 'mainImage', [2, 1]) as { doc: typeof doc; keys: string[] };
+    expect(twin.keys).toEqual(['light2', 'col2'].map((k) => (k === 'col2' ? expect.stringMatching(/^col\d$/) : k)));
+    expect(print(twin.doc).text).toMatch(/float light2 = glow\(rotate\(uv, 0.5\), 0.05\);\n  vec3 col\d = tint\(light2,/);
+    for (const L of ['glsl', 'hlsl'] as Lang[]) {
+      const pasted = pasteText(doc, 'mainImage', copyText(doc, 'mainImage', [1, 2], L)) as { doc: typeof doc };
+      expect(print(pasted.doc).text).toMatch(/vec3 col\d = tint\(light2, vec3\(1.0, 0.6, 0.2\)\);\n  fragColor/);
+    }
+    expect(typeof pasteText(doc, 'mainImage', 'hello there')).toBe('string');
     for (const s of SEEDS) { const d = shuffle(parse(s.code).doc); expect(parse(print(d).text).doc).toEqual(d); }
   });
 });
