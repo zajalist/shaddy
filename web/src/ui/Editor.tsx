@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, go } from '../main';
+import { Link, go } from '../nav';
 import { parse, print, fns, SyntaxErr, type Doc, type Lang, type Spans } from '../lang/lang';
 import { assemble, exportSource } from '../lang/build';
 import { addBlock, addBuffer, nodeKey, noteText, setNote, setSlot, shuffle } from '../lang/graph';

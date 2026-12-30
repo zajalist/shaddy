@@ -60,11 +60,19 @@ select:hover { border-color: var(--ink-3); }
 .grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 30px 24px; padding: 34px 32px; align-content: start; max-width: 1560px; width: 100%; margin: 0 auto; }
 .grid-title { grid-column: 1 / -1; margin: 0; font: 700 34px/1 var(--head); font-stretch: 85%; letter-spacing: -0.03em; }
 .card { display: grid; grid-template-columns: 1fr auto; gap: 11px 8px; color: var(--ink); text-decoration: none; align-items: baseline; border-radius: var(--r-l); outline-offset: 6px; }
-.card canvas { grid-column: 1 / -1; width: 100%; aspect-ratio: 16 / 9; display: block; border-radius: var(--r-l); transition: box-shadow 0.15s; }
-.card:hover canvas { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--maroon); }
+.thumb { grid-column: 1 / -1; position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-l); overflow: hidden; background: var(--line); transition: box-shadow 0.15s; }
+.thumb img, .thumb canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.thumb canvas { visibility: hidden; }
+.thumb canvas.on { visibility: visible; }
+.card:hover .thumb { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--maroon); }
 .card-title { font: 600 15px/1.2 var(--head); }
 .card:hover .card-title { color: var(--maroon); }
 .card-by { font-size: 12px; color: var(--ink-3); }
+.pages { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 10px 0 4px; }
+.page { height: 36px; min-width: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border-radius: var(--r-s); color: var(--maroon); text-decoration: none; font: 550 14px var(--head); font-variant-numeric: tabular-nums; }
+.page.num { padding: 0; }
+.page:hover { background: rgba(106, 36, 40, 0.08); }
+.page[aria-current='page'] { background: var(--maroon); color: #fff; }
 .foot { padding: 16px 32px; font-size: 12px; }
 .owner { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .owner label { display: grid; gap: 4px; }

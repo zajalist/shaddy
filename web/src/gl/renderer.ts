@@ -195,11 +195,11 @@ export function cover(m: Media): HTMLCanvasElement | null {
 let shared: Renderer | null = null;
 const sharedTex = [...DEFAULT_TEX];
 /** Render a shader into a 2D canvas (library thumbnails). Buffered shaders get a short warm-up. */
-export function renderThumb(passes: Pass[], target: HTMLCanvasElement, time: number, tex: string[] = DEFAULT_TEX): GLError | null {
+export function renderThumb(passes: Pass[], target: HTMLCanvasElement, time: number, tex: string[] = DEFAULT_TEX, warmUp = true): GLError | null {
   if (!shared) { const c = document.createElement('canvas'); c.width = 480; c.height = 270; shared = new Renderer(c); }
   tex.forEach((t, i) => { const name = (BUILTIN_TEX as readonly string[]).includes(t) ? t : DEFAULT_TEX[i]!; if (sharedTex[i] !== name) { shared!.setChannel(i, builtinTexture(name)); sharedTex[i] = name; } });
   for (const p of passes) { const e = shared.compile(p.src); if (e) return e; }
-  const warm = passes.length > 1 ? 45 : 0;
+  const warm = warmUp && passes.length > 1 ? 45 : 0;
   for (let i = warm; i >= 0; i--) shared.frame(passes, time - i / 30);
   target.getContext('2d')!.drawImage(shared.canvas, 0, 0, target.width, target.height);
   return null;

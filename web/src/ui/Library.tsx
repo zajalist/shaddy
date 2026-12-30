@@ -1,38 +1,62 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@radix-ui/themes';
-import { Plus } from '@phosphor-icons/react';
-import { Link, go } from '../main';
+import { CaretLeft, CaretRight, Plus } from '@phosphor-icons/react';
+import { Link, go } from '../nav';
 import { listShaders, supabase } from '../data/store';
 import { Logo } from './Icon';
 import type { Shader } from '../data/seeds';
-import { fns, parse } from '../lang/lang';
-import { assemble } from '../lang/build';
-import { renderThumb } from '../gl/renderer';
+import { thumbUrl } from '../data/thumbs';
 
-const count = (code: string) => { try { const n = fns(parse(code).doc).reduce((t, f) => t + f.body.length, 0); return `${n} blocks`; } catch { return ''; } };
+const PER_PAGE = 12;
+// Bundled and published code has one statement per line, so this counts blocks without parsing.
+const count = (code: string) => `${code.match(/;$/gm)?.length ?? 0} blocks`;
 
-function Card({ s, delay }: { s: Shader; delay: number }) {
+// Shaders with no ready-made picture are drawn one at a time, when the browser is idle.
+let queue = Promise.resolve();
+const whenIdle = () => new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 1500 }) : setTimeout(r, 60)));
+
+function Card({ s }: { s: Shader }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const [src, setSrc] = useState(() => thumbUrl(s));
+  const [drawn, setDrawn] = useState(false);
   const [bad, setBad] = useState(false);
+  const stop = useRef<(() => void) | null>(null);
   useEffect(() => {
-    let src: ReturnType<typeof assemble>['passes']; try { src = assemble(parse(s.code).doc).passes; } catch { setBad(true); return; }
-    let raf = 0; let hover = false; const t0 = performance.now();
-    const frame = () => { renderThumb(src, ref.current!, 3 + (performance.now() - t0) / 1000, s.tex); if (hover) raf = requestAnimationFrame(frame); };
-    let first = 0;
-    const seen = new IntersectionObserver((e) => { if (!e.some((x) => x.isIntersecting)) return; seen.disconnect(); first = window.setTimeout(() => { if (renderThumb(src, ref.current!, 3, s.tex)) setBad(true); }, delay); }, { rootMargin: '200px' });
-    seen.observe(ref.current!);
-    const el = ref.current!.parentElement!;
-    const on = () => { hover = true; cancelAnimationFrame(raf); frame(); };
-    const off = () => { hover = false; };
-    el.addEventListener('pointerenter', on); el.addEventListener('pointerleave', off);
-    return () => { seen.disconnect(); clearTimeout(first); cancelAnimationFrame(raf); el.removeEventListener('pointerenter', on); el.removeEventListener('pointerleave', off); };
-  }, [s.code]);
+    if (src) return;
+    let gone = false;
+    queue = queue.then(whenIdle).then(async () => { if (gone) return; const { still } = await import('./live'); if (gone || !ref.current) return; if (still(s, ref.current)) setDrawn(true); else setBad(true); }).catch(() => undefined);
+    return () => { gone = true; };
+  }, [src, s]);
+  // Play only after the pointer rests on a card, and only for a mouse: touch has no hover.
+  const enter = (e: React.PointerEvent) => {
+    if (e.pointerType !== 'mouse' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let off = () => undefined as void; let left = false;
+    const timer = setTimeout(async () => { const { play } = await import('./live'); if (!left && ref.current) off = play(s, ref.current, () => setDrawn(true)); }, 180);
+    stop.current = () => { left = true; clearTimeout(timer); off(); if (src) setDrawn(false); };
+  };
+  const leave = () => { stop.current?.(); stop.current = null; };
+  useEffect(() => leave, []);
   return (
     <Link to={`/s/${s.id}`} className="card">
-      <canvas ref={ref} width={480} height={270} aria-hidden="true" />
+      <span className="thumb" onPointerEnter={enter} onPointerLeave={leave}>
+        {src && <img src={src} alt="" width={480} height={270} decoding="async" onError={() => setSrc(null)} />}
+        <canvas ref={ref} width={480} height={270} aria-hidden="true" className={drawn ? 'on' : undefined} />
+      </span>
       <span className="card-title">{s.title}</span>
       <span className="card-by">{bad ? 'could not render' : s.tutorial ? 'Tutorial' : [s.author !== 'shaddy' && s.author, count(s.code)].filter(Boolean).join(', ')}</span>
     </Link>
+  );
+}
+
+const pageUrl = (n: number) => (n > 1 ? `/?page=${n}` : '/');
+function Pages({ page, pages }: { page: number; pages: number }) {
+  if (pages < 2) return null;
+  return (
+    <nav className="pages" aria-label="Library pages">
+      {page > 1 && <Link to={pageUrl(page - 1)} className="page"><CaretLeft size={13} weight="bold" />Back</Link>}
+      {Array.from({ length: pages }, (_, i) => i + 1).map((n) => <Link key={n} to={pageUrl(n)} className="page num" label={`Page ${n}`} current={n === page}>{n}</Link>)}
+      {page < pages && <Link to={pageUrl(page + 1)} className="page">Next<CaretRight size={13} weight="bold" /></Link>}
+    </nav>
   );
 }
 
@@ -66,6 +90,10 @@ function Owner() {
 export function Library() {
   const [list, setList] = useState<Shader[] | null>(null);
   useEffect(() => { document.title = 'Shaddy'; listShaders().then(setList); }, []);
+  const read = () => Number(new URLSearchParams(location.search).get('page')) || 1;
+  const [asked, setAsked] = useState(read);
+  useEffect(() => { const f = () => { setAsked(read()); scrollTo(0, 0); }; addEventListener('popstate', f); return () => removeEventListener('popstate', f); }, []);
+  const pages = Math.max(1, Math.ceil((list?.length ?? 0) / PER_PAGE)); const page = Math.min(pages, Math.max(1, Math.floor(asked)));
   return (
     <div className="library">
       <header className="bar">
@@ -76,7 +104,8 @@ export function Library() {
       </header>
       <main className="grid">
         <h1 className="grid-title">Library</h1>
-        {list?.map((s, i) => <Card key={s.id} s={s} delay={(i % 12) * 30} />)}
+        {list?.slice((page - 1) * PER_PAGE, page * PER_PAGE).map((s) => <Card key={s.id} s={s} />)}
+        {list && <Pages page={page} pages={pages} />}
       </main>
       <footer className="foot dim"><Owner /></footer>
     </div>

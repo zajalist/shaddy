@@ -3,6 +3,8 @@ import { parse, print, parseExpr, printExpr, fns, type Lang } from './lang';
 import { BLOCKS, BY_NAME } from './stdlib';
 import { assemble, exportSource } from './build';
 import { addBlock, addBuffer, connect, duplicate, noteText, pullOut, removeNode, setNote, setSlot, shuffle, viewFn } from './graph';
+import { existsSync } from 'node:fs';
+import { thumbName } from '../data/thumbs';
 import { STARTER } from '../data/seeds';
 import { BUNDLED as SEEDS } from '../data/store';
 
@@ -82,6 +84,9 @@ describe('code <-> graph is a bijection', () => {
 });
 
 describe('library', () => {
+  it('every bundled shader has an up-to-date picture (run: npm run thumbs)', () => {
+    expect(SEEDS.filter((s) => !existsSync(`public/thumbs/${thumbName(s)}`)).map((s) => s.id)).toEqual([]);
+  });
   it('every block has metadata for every argument', () => {
     for (const b of BLOCKS) if (b.src) for (const a of b.args) expect(a.def, `${b.name}.${a.name}`).toBeTruthy();
   });
