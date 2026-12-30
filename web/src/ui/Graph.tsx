@@ -101,8 +101,32 @@ const NodeCard = memo(function NodeCard({ n, x, y, sel, noting, wiring, lang, lo
   );
 });
 
+type Item = { label: string; keys?: string; off?: boolean; danger?: boolean; run: () => void } | null;
+/** The canvas's own right-click menu. Arrow keys, Enter and Esc work. */
+function Menu({ x, y, host, items, onClose }: { x: number; y: number; host: RefObject<HTMLDivElement | null>; items: Item[]; onClose: () => void }) {
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const m = el.current!, b = host.current!.getBoundingClientRect();
+    m.style.left = `${Math.max(6, Math.min(x, b.width - m.offsetWidth - 6))}px`; m.style.top = `${Math.max(6, Math.min(y, b.height - m.offsetHeight - 6))}px`; m.focus({ preventScroll: true });
+  }, [x, y]);
+  const key = (e: React.KeyboardEvent) => {
+    e.stopPropagation(); if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); onClose(); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; e.preventDefault();
+    const all = [...el.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')], i = all.indexOf(document.activeElement as HTMLButtonElement);
+    all[e.key === 'ArrowDown' ? (i + 1) % all.length : (i <= 0 ? all.length : i) - 1]?.focus();
+  };
+  return (
+    <>
+      <div className="menu-veil" onPointerDown={(e) => { e.stopPropagation(); onClose(); }} />
+      <div className="menu" ref={el} role="menu" tabIndex={-1} onKeyDown={key} onPointerDown={(e) => e.stopPropagation()}>
+        {items.map((it, i) => it ? <button key={it.label} role="menuitem" disabled={it.off} className={it.danger ? 'danger' : undefined} onPointerEnter={(e) => e.currentTarget.focus({ preventScroll: true })} onClick={() => { onClose(); it.run(); }}><span>{it.label}</span>{it.keys && <kbd>{it.keys}</kbd>}</button> : <hr key={i} />)}
+      </div>
+    </>
+  );
+}
+
 const SHORTCUTS: [string, string][] = [
-  ['Drag empty space', 'Move around'], ['Space + drag, or middle button', 'Move around from anywhere'], ['Wheel', 'Zoom (trackpad: scroll and pinch)'],
+  ['Drag empty space', 'Move around'], ['Right-drag', 'Move around from anywhere (also Space + drag, middle button)'], ['Right-click', 'Menu for a block or the canvas'], ['Wheel', 'Zoom (trackpad: scroll and pinch)'],
   ['Shift + drag', 'Select an area'], ['Shift + click', 'Add or remove a block'], ['Ctrl A / Esc', 'Select all / none'],
   ['Ctrl C, X, V', 'Copy, cut, paste blocks'], ['Ctrl D', 'Duplicate'], ['Delete', 'Remove the selection'], ['Arrow keys', 'Nudge the selection (Shift: further)'],
   ['Space or double-click', 'Add a block here'], ['F / T', 'Fit view / tidy up'], ['+ / - / 0', 'Zoom in, out, to 100%'], ['Ctrl Z / Shift Ctrl Z', 'Undo / redo'],
@@ -123,6 +147,7 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
   const [box, setBox] = useState<Box | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [help, setHelp] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number; cx: number; cy: number; key: string | null } | null>(null);
   const [wire, setWire] = useState<{ from: string; port: number; name: string; type: string; x: number; y: number } | null>(null);
   const [pick, setPick] = useState<{ sx: number; sy: number; wx: number; wy: number; wire?: { name: string; type: string } } | null>(null);
   const [noting, setNoting] = useState<string | null>(null);
@@ -176,21 +201,26 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
     edit((d) => { const r = duplicate(d, fn.name, list.map((n) => n.idx)); if (typeof r === 'string') return r; made = r.keys; r.keys.forEach((k, i) => { const q = pos(r.from[i]!); over[k] = { x: q.x + 32, y: q.y + 32 }; }); return r.doc; });
     if (made.length) { p.onLayout(snapshot(over)); select(made); }
   };
-  const toClipboard = (e: ClipboardEvent, cut: boolean) => {
-    if (document.activeElement !== host.current || !e.clipboardData || !chosen.length || p.locked) return;
-    let text = ''; edit((d) => { text = copyText(d, fn.name, chosen.map((n) => n.idx), lang); return ''; }); // reads only: '' changes nothing
-    const lets = chosen.filter((n) => n.kind === 'let'); if (!text) return;
-    e.preventDefault(); e.clipboardData.setData('text/plain', text);
+  const take = (cut: boolean): string => {
+    let text = ''; if (!chosen.length || p.locked) return text;
+    edit((d) => { text = copyText(d, fn.name, chosen.map((n) => n.idx), lang); return ''; }); // reads only: '' changes nothing
+    const lets = chosen.filter((n) => n.kind === 'let'); if (!text) { p.onNote('Only blocks that make a value can be copied'); return text; }
     const g = bounds(lets, still); clip.current = { text, at: lets.map((n) => ({ x: pos(n.key).x - g.x, y: pos(n.key).y - g.y })) };
     if (cut) remove(lets); else p.onNote(lets.length === 1 ? 'Copied 1 block' : `Copied ${lets.length} blocks`);
+    return text;
   };
-  const paste = (e: ClipboardEvent) => {
-    if (document.activeElement !== host.current || !e.clipboardData || p.locked) return;
-    const text = e.clipboardData.getData('text/plain'); if (!text) return; e.preventDefault();
-    const v = view.current, o = { x: (last.current.x - v.x) / v.k, y: (last.current.y - v.y) / v.k }; let made: string[] = []; const over: Pos = {};
+  const put = (text: string, o: { x: number; y: number }) => {
+    let made: string[] = []; const over: Pos = {};
     edit((d) => { const r = pasteText(d, fn.name, text); if (typeof r === 'string') return r; made = r.keys; const known = clip.current?.text === text ? clip.current.at : null; r.keys.forEach((k, i) => { const q = known?.[i] ?? { x: i * 40, y: i * 60 }; over[k] = { x: Math.round(o.x + q.x), y: Math.round(o.y + q.y) }; }); return r.doc; });
     if (made.length) { p.onLayout(snapshot(over)); select(made); }
   };
+  const toClipboard = (e: ClipboardEvent, cut: boolean) => { if (document.activeElement !== host.current || !e.clipboardData) return; const text = take(cut); if (text) { e.preventDefault(); e.clipboardData.setData('text/plain', text); } };
+  const paste = (e: ClipboardEvent) => {
+    if (document.activeElement !== host.current || !e.clipboardData || p.locked) return;
+    const text = e.clipboardData.getData('text/plain'); if (!text) return; e.preventDefault();
+    const v = view.current; put(text, { x: (last.current.x - v.x) / v.k, y: (last.current.y - v.y) / v.k });
+  };
+  const upstream = (from: string[]) => { const s = new Set(from); for (let grew = true; grew;) { grew = false; for (const w of wires) if (s.has(w.to) && !s.has(w.from)) { s.add(w.from); grew = true; } } return s; };
   const shift = (dx: number, dy: number) => p.onLayout(snapshot(Object.fromEntries(chosen.map((n) => [n.key, { x: pos(n.key).x + dx, y: pos(n.key).y + dy }]))));
   const align = (how: 'left' | 'top' | 'row' | 'column') => {
     const g = bounds(chosen, still); const over: Pos = {};
@@ -201,6 +231,12 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
     p.onLayout(snapshot(over));
   };
   const openPick = (cx: number, cy: number, w?: { name: string; type: string }) => { if (p.locked) return; const b = host.current!.getBoundingClientRect(); const q = world({ clientX: cx, clientY: cy }); setPick({ sx: Math.min(cx - b.left, b.width - 372), sy: Math.min(cy - b.top, b.height - 390), wx: q.x, wy: q.y, wire: w }); };
+
+  const openMenu = (cx: number, cy: number, target: Element | null) => {
+    const b = host.current!.getBoundingClientRect(); const k = target?.closest<HTMLElement>('.node')?.dataset.key ?? null;
+    if (k && !picked.has(k)) select([k]);
+    setHelp(false); setPick(null); setMenu({ x: cx - b.left, y: cy - b.top, cx, cy, key: k });
+  };
 
   // ---- pointer: one gesture at a time, always cleaned up
   const track = (e: React.PointerEvent, move: (m: PointerEvent) => void, done?: (m: PointerEvent, ok: boolean) => void) => {
@@ -221,14 +257,20 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   // Runs before any block sees the press: panning with Space or the middle button works from anywhere, and a second finger always means pinch.
   const capture = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('.quick, .quick-veil, .graph-tools, .many, .keys')) return;
+    if ((e.target as HTMLElement).closest('.quick, .quick-veil, .graph-tools, .many, .keys, .menu, .menu-veil')) return;
     if (e.pointerType === 'touch') {
       fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (fingers.current.size === 2) { e.stopPropagation(); stopGesture.current?.(); pinch(); return; }
       if (fingers.current.size > 2) { e.stopPropagation(); return; }
     }
     if (e.button === 1 || (e.button === 0 && space.current !== 'up')) { e.preventDefault(); e.stopPropagation(); if (space.current === 'down') space.current = 'used'; focus(); startPan(e); }
-    else if (e.button === 2) e.stopPropagation();
+    else if (e.button === 2) {
+      // Right-drag moves the canvas from anywhere; a plain right-click opens our menu.
+      if ((e.target as HTMLElement).closest('input, textarea')) return;
+      e.preventDefault(); e.stopPropagation(); focus(); const x = e.clientX, y = e.clientY, target = e.target as Element, v = view.current, sx = x - v.x, sy = y - v.y; let moved = false;
+      track(e, (m) => { if (!moved && Math.hypot(m.clientX - x, m.clientY - y) < 5) return; if (!moved) { moved = true; host.current!.classList.add('panning'); } look(m.clientX - sx, m.clientY - sy, view.current.k); },
+        (_m, ok) => { host.current?.classList.remove('panning'); if (ok && !moved) openMenu(x, y, target); });
+    }
   };
   const pinch = () => {
     const b = host.current!.getBoundingClientRect(); const two = () => { const [a, c] = [...fingers.current.values()]; return { x: (a!.x + c!.x) / 2 - b.left, y: (a!.y + c!.y) / 2 - b.top, d: Math.hypot(a!.x - c!.x, a!.y - c!.y) || 1 }; };
@@ -338,7 +380,7 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
   return (
     <div className={`graph${p.locked ? ' locked' : ''}${chosen.length > 1 ? ' several' : ''}`} ref={host} tabIndex={0} onPointerDownCapture={capture} onPointerDown={press} onKeyDown={key} onKeyUp={keyUp}
       onPointerMove={(e) => { const b = host.current!.getBoundingClientRect(); last.current = { x: e.clientX - b.left, y: e.clientY - b.top }; }} onAuxClick={(e) => e.preventDefault()}
-      onContextMenu={(e) => { if (onEmpty(e.target)) { e.preventDefault(); openPick(e.clientX, e.clientY); } }}
+      onContextMenu={(e) => { if ((e.target as HTMLElement).closest('input, textarea')) return; e.preventDefault(); if ((e.nativeEvent as PointerEvent).pointerType === 'touch') { stopGesture.current?.(); openMenu(e.clientX, e.clientY, e.target as Element); } }}
       onDoubleClick={(e) => { if (onEmpty(e.target)) openPick(e.clientX, e.clientY); }} onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault(); }} onDrop={drop} aria-label={`Block graph for ${fn.name}`}>
       <div className="world" ref={worldEl}>
         <svg className="wires" aria-hidden="true">
@@ -361,6 +403,20 @@ export function Graph(p: { fn: Fn; lang: Lang; layout: Layout; sel: string | nul
       </div>}
       {pick && <QuickAdd x={Math.max(8, pick.sx)} y={Math.max(8, pick.sy)} type={pick.wire?.type} onClose={() => { setPick(null); focus(); }}
         onPick={(b) => { p.onAdd(b, { x: Math.round(pick.wx), y: Math.round(pick.wy) }, pick.wire, snapshot()); setPick(null); focus(); }} />}
+      {menu && <Menu x={menu.x} y={menu.y} host={host} onClose={() => { setMenu(null); focus(); }} items={((): Item[] => {
+        const here = world({ clientX: menu.cx, clientY: menu.cy }); const one = chosen.length === 1 ? chosen[0]! : null; const edits = !p.locked;
+        const pasteItem: Item = { label: 'Paste', keys: 'Ctrl V', off: !edits, run: () => { navigator.clipboard.readText().then((t) => put(t, here)).catch(() => p.onNote('Your browser blocked that. Press Ctrl V instead.')); } };
+        const send = (cut: boolean) => { const t = take(cut); if (t) navigator.clipboard.writeText(t).catch(() => p.onNote(`Your browser blocked that. Press Ctrl ${cut ? 'X' : 'C'} instead.`)); };
+        if (menu.key && chosen.length) return [
+          ...(one && one.idx >= 0 ? [{ label: one.note ? 'Edit comment' : 'Add a comment', off: !edits, run: () => setNoting(one.key) }] : []),
+          { label: 'Duplicate', keys: 'Ctrl D', off: !edits, run: () => copies(chosen) }, { label: 'Copy', keys: 'Ctrl C', off: !edits, run: () => send(false) }, { label: 'Cut', keys: 'Ctrl X', off: !edits, run: () => send(true) }, null,
+          ...(chosen.length > 1 ? [{ label: 'Line up in a column', run: () => align('left') }, { label: 'Line up in a row', run: () => align('top') }, null] : []),
+          { label: 'Select everything feeding it', run: () => select(upstream(chosen.map((n) => n.key))) }, { label: 'Zoom to selection', keys: 'F', run: () => fit(0.2, chosen) }, null,
+          { label: chosen.length > 1 ? `Delete ${chosen.length} blocks` : 'Delete', keys: 'Del', off: !edits || chosen.every((n) => n.idx < 0), danger: true, run: () => remove(chosen) },
+        ];
+        return [{ label: 'Add a block', keys: 'Space', off: !edits, run: () => openPick(menu.cx, menu.cy) }, pasteItem, null, { label: 'Select all', keys: 'Ctrl A', run: () => select(nodes.map((n) => n.key)) }, null,
+          { label: 'Fit everything', keys: 'F', run: () => fit() }, { label: 'Zoom to 100%', keys: '0', run: () => zoomTo(1, menu.x, menu.y) }, { label: 'Tidy up', keys: 'T', run: tidy }, null, { label: 'Shortcuts', keys: '?', run: () => setHelp(true) }];
+      })()} />}
       {help && <div className="keys" role="dialog" aria-label="Shortcuts"><h2>Shortcuts</h2><dl>{SHORTCUTS.map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b}</dd></div>)}</dl></div>}
       <div className="graph-hint">Double-click to add a block. Shift-drag to select several.</div>
       <div className="graph-tools" onMouseDown={keep}>

@@ -198,6 +198,17 @@ textarea.note { position: relative; z-index: 5; outline: 2px solid var(--orange)
 .port.outp:hover::after, .port.in.on:hover::after { transform: scale(1.4); }
 .raw { margin: 0 10px; padding: 6px 9px; max-height: 162px; overflow: hidden; line-height: 15px; font-size: 10px; color: var(--ink-2); white-space: pre; border-radius: var(--r-xs); background: #f5f2ee; }
 
+/* right-click menu */
+.menu-veil { position: absolute; inset: 0; z-index: 9; cursor: default; }
+.menu { position: absolute; z-index: 10; min-width: 214px; padding: 5px; border-radius: var(--r-m); background: #fff; box-shadow: 0 0 0 1px var(--line-2), var(--float); cursor: default; outline: none; }
+.menu button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 7px 10px; border: 0; border-radius: var(--r-s); background: none; text-align: left; font-size: 13px; }
+.menu button:focus { background: var(--maroon); color: #fff; outline: none; }
+.menu button:disabled { color: var(--ink-3); opacity: 0.55; cursor: default; }
+.menu button.danger:not(:focus) { color: #a32a22; }
+.menu kbd { font: 11.5px var(--sans); color: var(--ink-3); }
+.menu button:focus kbd { color: rgba(255, 255, 255, 0.75); }
+.menu hr { height: 1px; margin: 5px 8px; border: 0; background: var(--line); }
+
 /* quick add */
 .quick-veil { position: absolute; inset: 0; z-index: 8; cursor: default; }
 .quick { position: absolute; z-index: 9; width: 360px; padding: 8px; border-radius: var(--r-m); background: #fff; box-shadow: 0 0 0 1px var(--line-2), var(--float); cursor: default; }
