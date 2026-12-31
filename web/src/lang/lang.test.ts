@@ -173,6 +173,20 @@ describe('studio blocks and live inspection', () => {
     expect(previewNode(doc, 'mainImage', 'removed')).toBeNull();
     expect(print(doc).text).toBe(original);
   });
+  it('previews Screen from the current program after upstream edits', () => {
+    const doc = parse(STARTER).doc;
+    const changed = setSlot(doc, 'mainImage', 1, 'a1', parseExpr('0.24')!);
+    const screen = previewNode(changed, 'mainImage', 'set:0', assemble(changed));
+    expect(screen).toEqual(assemble(changed).src);
+    expect(screen).not.toEqual(previewNode(doc, 'mainImage', 'set:0'));
+    expect(screen).toContain('glow(uv, 0.24)');
+  });
+  it('distinguishes intermediate assignments from output writes', () => {
+    const doc = parse('void mainImage(out vec4 c, in vec2 p) { float a = 0.1; a = 0.5; c = vec4(a); c.r = 1.0; }').doc;
+    expect(previewNode(doc, 'mainImage', 'set:0')).toBeNull();
+    expect(previewNode(doc, 'mainImage', 'set:1')).toEqual(assemble(doc).src);
+    expect(previewNode(doc, 'mainImage', 'set:2')).toEqual(assemble(doc).src);
+  });
   it('includes only the chosen effect and its dependencies', () => {
     const r = addBlock(parse(STARTER).doc, 'mainImage', BY_NAME.get('fxAgateGoldfoil')!);
     const src = previewNode(r.doc, 'mainImage', r.key);

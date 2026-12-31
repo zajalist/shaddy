@@ -115,10 +115,11 @@ export function Editor({ id }: { id: string | null }) {
   const [pin, setPin] = useState<{ pass: string; key: string } | null>(null);
   const pass = pin?.pass ?? fn?.name;
   const key = pin?.key ?? sel;
-  const src = useMemo(() => pass && key ? previewNode(doc, pass, key) : null, [doc, pass, key]);
+  const src = useMemo(() => pass && key ? previewNode(doc, pass, key, built) : null, [doc, pass, key, built]);
   useEffect(() => { if (pin && !src) setPin(null); }, [pin, src]);
   const preview = follow && src;
-  const passes = useMemo(() => preview ? [...built.passes.slice(0, -1), { name: 'image', src: preview }] : built.passes, [built, preview]);
+  const displayName = key?.startsWith('set:') ? (pass === 'mainImage' ? 'Screen' : 'Buffer ' + pass?.slice(-1)) : key;
+  const passes = useMemo(() => preview && preview !== built.src ? [...built.passes.slice(0, -1), { name: 'image', src: preview }] : built.passes, [built, preview]);
   const togglePin = () => {
     if (pin) setPin(null);
     else if (src && pass && key) { setFollow(true); setPin({ pass, key }); }
@@ -305,7 +306,7 @@ export function Editor({ id }: { id: string | null }) {
         <section className="right">
           <div className="preview-mode">
             <button aria-pressed={follow} onClick={() => { setFollow(!follow); setPin(null); }}>Node preview</button>
-            <span>{preview ? key : follow && sel ? 'Full image (no preview)' : 'Full image'}</span>
+            <span>{preview ? displayName : follow && sel ? 'Full image (no preview)' : 'Full image'}</span>
             <button disabled={!src} aria-pressed={!!pin} onClick={togglePin} title="Pin the live output while editing other blocks">{pin ? 'Unpin' : 'Pin'} <kbd>F</kbd></button>
           </div>
           <Preview passes={passes} textures={textures} name={slug(title)} onError={setGlErr} onShuffle={() => edit((d) => shuffle(d))} onNote={setToast} />

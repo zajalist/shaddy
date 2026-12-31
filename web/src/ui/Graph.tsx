@@ -34,8 +34,10 @@ function trackPointer(e: React.PointerEvent, move: (m: PointerEvent) => void, fi
 
 function SlotRow({ n, sl, fnName, lang, edit, wiring }: { n: NodeV; sl: Slot; fnName: string; lang: Lang; edit: Edit; wiring: string | null }) {
   const [typing, setTyping] = useState<string | null>(null);
+  const original = useRef('');
   const drag = useRef<{ x: number; v: number; moved: boolean; raf: number } | null>(null);
   const set = (text: string) => { const e = parseExpr(text, lang); if (e) edit((d) => setSlot(d, fnName, n.idx, sl.key, e)); return !!e; };
+  const numeric = (text: string) => original.current.includes('.') && /^-?\d+$/.test(text) ? text + '.0' : text;
   const ranged = sl.min !== undefined && sl.max !== undefined;
   const v = sl.kind === 'num' ? parseFloat(sl.text) : 0;
 
@@ -56,13 +58,21 @@ function SlotRow({ n, sl, fnName, lang, edit, wiring }: { n: NodeV; sl: Slot; fn
   const bad = wiring !== null && !!sl.type && wiring !== '?' && wiring !== sl.type;
   const cls = `row ${sl.kind}${ranged && sl.kind === 'num' ? ' ranged' : ''}${wiring !== null && sl.kind !== 'self' ? (bad ? ' no' : ' yes') : ''}`;
   if (typing !== null) return (
-    <div className="row"><input className="mono" autoFocus value={typing} aria-label={sl.label} onChange={(e) => setTyping(e.target.value)}
-      onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { if (set(typing)) setTyping(null); } else if (e.key === 'Escape') setTyping(null); }}
-      onBlur={() => { set(typing); setTyping(null); }} onPointerDown={(e) => e.stopPropagation()} /></div>
+    <div className="row"><input className="mono" autoFocus value={typing} aria-label={sl.label} onChange={(e) => {
+        const text = e.target.value;
+        setTyping(text);
+        if (sl.kind === 'num' && /^-?\d+(?:\.\d+)?$/.test(text)) set(numeric(text));
+      }}
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { if (set(numeric(typing))) setTyping(null); } else if (e.key === 'Escape') { set(original.current); setTyping(null); } }}
+      onBlur={() => { set(numeric(typing)); setTyping(null); }} onPointerDown={(e) => e.stopPropagation()} /></div>
   );
   return (
     <div className={cls} data-node={n.idx} data-slot={sl.kind === 'self' ? undefined : sl.key} data-type={sl.type}
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onLostPointerCapture={up} onPointerCancel={up} onDoubleClick={() => sl.kind !== 'self' && sl.kind !== 'tex' && setTyping(sl.text)}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onLostPointerCapture={up} onPointerCancel={up} onDoubleClick={() => {
+        if (sl.kind === 'self' || sl.kind === 'tex') return;
+        original.current = sl.text;
+        setTyping(sl.text);
+      }}
       title={sl.kind === 'num' ? 'Drag to change. Double-click to type.' : sl.kind === 'self' ? undefined : 'Double-click to type. Drop a wire here to connect.'}>
       {sl.kind === 'num' && ranged && <span className="fill" style={{ width: `calc((100% - 20px) * ${Math.min(1, Math.max(0, (v - sl.min!) / (sl.max! - sl.min!)))})` }} />}
       <button className={`port in${sl.refs.length ? ' on' : ''}`} aria-label={sl.kind === 'wire' && sl.refs.length ? `Disconnect ${sl.label}` : sl.kind === 'text' ? `Give ${sl.label} its own block` : `${sl.label} input`}

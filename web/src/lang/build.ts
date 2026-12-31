@@ -1,6 +1,7 @@
 // Turns a document into something runnable: the user's code plus only the
 // library blocks it actually uses.
 import { parseExpr, parse, print, fns, idents, tokenize, type Doc, type Lang } from './lang';
+import { nodeKey } from './graph';
 import { BY_NAME, CHANNELS } from './stdlib';
 
 const DEPS = new Map<string, string[]>();
@@ -59,13 +60,23 @@ export function passNames(doc: Doc): string[] {
 }
 
 /** Replace only the final display pass. Feedback buffers keep their original programs. */
-export function previewNode(doc: Doc, pass: string, key: string) {
+export function previewNode(doc: Doc, pass: string, key: string, built?: ReturnType<typeof assemble>) {
   const fn = fns(doc).find(f => f.name === pass);
   if (!fn || !/^(mainImage|buffer[A-D])$/.test(pass)) return null;
-  const index = fn.body.findIndex(s => s.k === 'let' && s.id === key);
+  const index = fn.body.findIndex((_, i) => nodeKey(fn.body, i) === key);
   const node = fn.body[index];
   const output = fn.params.find(p => p.type === 'vec4' && p.q === 'out');
-  if (!output || node?.k !== 'let') return null;
+  if (!output) return null;
+  // An output is a write, not a local declaration. Show the live full pass,
+  // including later component writes, without truncating or replacing it.
+  if (node?.k === 'set') {
+    let target = node.target;
+    while (target.k === 'mem' || target.k === 'idx') target = target.e;
+    if (target.k !== 'id' || target.v !== output.name) return null;
+    const program = built ?? assemble(doc);
+    return pass === 'mainImage' ? program.src : program.passes.find(p => p.name === pass.slice(-1))?.src ?? null;
+  }
+  if (node?.k !== 'let') return null;
   const id = node.id;
   const rgb: Record<string, string> = {
     float: `vec3(${id})`, int: `vec3(float(${id}))`, uint: `vec3(float(${id}))`,
