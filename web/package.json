@@ -21,7 +21,7 @@
     "@lezer/highlight": "^1.2.5",
     "@phosphor-icons/react": "^2.1.10",
     "@radix-ui/themes": "^3.3.0",
-    "@supabase/supabase-js": "^2.108.1",
+    "@simplewebauthn/browser": "^14.2.0",
     "codemirror": "^6.0.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

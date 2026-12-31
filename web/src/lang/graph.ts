@@ -1,7 +1,7 @@
 // The graph is a *view* of a function body, plus edit operations that return
 // a new document. Nothing here stores anything the code does not also say.
 import { parseExpr, printExpr, printStmt, fns, type Doc, type Expr, type Fn, type Stmt, type Lang } from './lang';
-import { BLOCKS, BY_NAME, CAT_COLOR, CTOR_TITLE, SAMPLERS, argNames, type Block } from './stdlib';
+import { BY_NAME, CAT_COLOR, CTOR_TITLE, SAMPLERS, argNames, type Block } from './stdlib';
 
 export const NODE_W = 212, HEAD_H = 40, ROW_H = 28, LINE_H = 15, PAD = 8, GAP = 56;
 
@@ -60,7 +60,7 @@ function nameOf(e: Expr): string | undefined {
   return undefined;
 }
 
-function slotsOf(s: Stmt, L: Lang): { title: string; block?: Block; slots: Slot[] } {
+export function slotsOf(s: Stmt, L: Lang): { title: string; block?: Block; slots: Slot[] } {
   const e = exprOf(s); if (!e) return { title: s.k === 'ret' ? 'Return' : 'Code', slots: [] };
   const mk = (key: string, label: string, x: Expr, meta?: { type?: string; min?: number; max?: number; color?: boolean }): Slot => ({
     key, label, expr: x, text: printExpr(x, L), refs: [], type: meta?.type, min: meta?.min, max: meta?.max,
@@ -69,7 +69,7 @@ function slotsOf(s: Stmt, L: Lang): { title: string; block?: Block; slots: Slot[
   if (e.k === 'call') {
     const block = BY_NAME.get(e.f);
     const names = argNames(e.f, e.a.length);
-    return { title: block?.label ?? nameOf(e) ?? CTOR_TITLE[e.f] ?? e.f, block, slots: e.a.map((a, i) => mk('a' + i, names?.[i] ?? String(i + 1), a, block?.args[i] ?? (s.k === 'let' && s.type === 'vec3' && e.f === 'mix' && i < 2 ? { color: true } : undefined))) };
+    return { title: block?.label || nameOf(e) || CTOR_TITLE[e.f] || e.f, block, slots: e.a.map((a, i) => mk('a' + i, names?.[i] ?? String(i + 1), a, block?.args[i] ?? (s.k === 'let' && s.type === 'vec3' && e.f === 'mix' && i < 2 ? { color: true } : undefined))) };
   }
   if (e.k === 'bin' && OPNAME[e.op]) return { title: nameOf(e) ?? OPNAME[e.op]!, slots: [mk('l', 'a', e.l), mk('r', 'b', e.r)] };
   return { title: nameOf(e) ?? 'Value', slots: [mk('e', 'value', e, { color: true })] };
@@ -125,7 +125,7 @@ export function viewFn(fn: Fn, L: Lang = 'glsl'): { nodes: NodeV[]; wires: Wire[
       const seen = new Set<string>();
       for (const t of s.toks) if (def.has(t) && !seen.has(t) && !(w.includes(t) && !def.has(t))) { seen.add(t); const d = def.get(t)!; if (d.key !== key) wires.push({ from: d.key, port: d.port, to: key, slot: -1, type: d.type }); }
     }
-    node.h = HEAD_H + node.slots.length * ROW_H + node.slots.filter(s => s.kind === 'tex' && s.text.startsWith('iChannel')).length * 48 + (node.raw.length ? Math.min(node.raw.length, 10) * LINE_H + 12 : 0) + PAD + noteH(node.note);
+    node.h = HEAD_H + (block?.treatment ? ROW_H : 0) + node.slots.length * ROW_H + node.slots.filter(s => s.kind === 'tex' && s.text.startsWith('iChannel')).length * 48 + (node.raw.length ? Math.min(node.raw.length, 10) * LINE_H + 12 : 0) + PAD + noteH(node.note);
     nodes.push(node);
     for (const name of w) def.set(name, { key, port: 0, type: s.k === 'let' ? s.type : def.get(name)?.type });
   });
@@ -334,7 +334,16 @@ export function removeNode(doc: Doc, fnName: string, idx: number): Doc {
   });
 }
 
-const RESERVED = new Set([...BLOCKS.map((b) => b.name), 'scene', 'mainImage', 'uv', 'p', 'col', 'color', 'mix', 'step', 'length', 'sin', 'cos', 'min', 'max', 'pow', 'abs', 'floor', 'fract', 'mod', 'dot', 'cross', 'clamp', 'sign', 'exp', 'log', 'sqrt', 'tan', 'atan', 'distance', 'reflect', 'normalize', 'smoothstep', 'texture', 'lerp', 'frac']);
+const RESERVED = new Set([...BY_NAME.keys(), 'scene', 'mainImage', 'uv', 'p', 'col', 'color', 'mix', 'step', 'length', 'sin', 'cos', 'min', 'max', 'pow', 'abs', 'floor', 'fract', 'mod', 'dot', 'cross', 'clamp', 'sign', 'exp', 'log', 'sqrt', 'tan', 'atan', 'distance', 'reflect', 'normalize', 'smoothstep', 'texture', 'lerp', 'frac']);
+
+export function changePattern(doc: Doc, fnName: string, idx: number, name: string) {
+  return mapFn(doc, fnName, fn => ({ ...fn, body: fn.body.map((s, i) => {
+    const e = exprOf(s);
+    const treatment = BY_NAME.get(name)?.treatment;
+    return i === idx && e?.k === 'call' && treatment && BY_NAME.get(e.f)?.treatment === treatment
+      ? withExpr(s, { ...e, f: name }) : s;
+  }) }));
+}
 
 /** Add a block to a function. Inputs are wired to the nearest thing that fits. */
 export function addBlock(doc: Doc, fnName: string, block: Block): { doc: Doc; key: string } {

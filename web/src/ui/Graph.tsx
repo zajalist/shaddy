@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { print, printStmt, parseExpr, type Doc, type Fn, type Lang } from '../lang/lang';
-import { BY_NAME, BLOCKS, SAMPLERS, type Block } from '../lang/stdlib';
-import { NODE_W, bestCols, bounds, connect, curve, disconnect, duplicate, fmtNum, noteH, outPoint, positions, pullOut, removeNode, routeWires, setNote, setSlot, viewFn, type NodeV, type Pos, type Slot } from '../lang/graph';
+import { parseExpr, type Doc, type Fn, type Lang } from '../lang/lang';
+import { patterns, BY_NAME, BLOCKS, SAMPLERS, type Block } from '../lang/stdlib';
+import { NODE_W, changePattern, bestCols, bounds, connect, curve, disconnect, duplicate, fmtNum, noteH, outPoint, positions, pullOut, removeNode, routeWires, setNote, setSlot, viewFn, type NodeV, type Pos, type Slot } from '../lang/graph';
 import type { Layout } from '../data/seeds';
 import { BlockIcon } from './Icon';
 import { DRAG_TYPE, QuickAdd } from './Blocks';
@@ -53,7 +53,9 @@ function SlotRow({ n, sl, fnName, lang, edit, wiring }: { n: NodeV; sl: Slot; fn
   };
   const up = () => { drag.current = null; };
   const hex = () => { const a = sl.expr.k === 'call' ? sl.expr.a.map((x) => Math.round(Math.min(1, Math.max(0, parseFloat(x.k === 'num' ? x.v : '0'))) * 255)) : [0, 0, 0]; return '#' + a.map((c) => c.toString(16).padStart(2, '0')).join(''); };
-  const fromHex = (h: string) => set(`vec3(${[1, 3, 5].map((i) => (parseInt(h.slice(i, i + 2), 16) / 255).toFixed(2)).join(', ')})`);
+  const colorFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(colorFrame.current), []);
+  const fromHex = (h: string) => set(`vec3(${[1, 3, 5].map((i) => (parseInt(h.slice(i, i + 2), 16) / 255).toFixed(3)).join(', ')})`);
 
   const bad = wiring !== null && !!sl.type && wiring !== '?' && wiring !== sl.type;
   const cls = `row ${sl.kind}${ranged && sl.kind === 'num' ? ' ranged' : ''}${wiring !== null && sl.kind !== 'self' ? (bad ? ' no' : ' yes') : ''}`;
@@ -80,7 +82,11 @@ function SlotRow({ n, sl, fnName, lang, edit, wiring }: { n: NodeV; sl: Slot; fn
         onPointerDown={(e) => e.stopPropagation()} onClick={() => { if (sl.kind === 'wire' && sl.refs.length) edit((d) => disconnect(d, fnName, n.idx, sl)); else if (sl.kind === 'text') edit((d) => pullOut(d, fnName, n.idx, sl)); }} />
       <span className="label">{sl.label}</span>
       {sl.kind === 'color'
-        ? <input type="color" value={hex()} aria-label={sl.label} onChange={(e) => fromHex(e.target.value)} onPointerDown={(e) => e.stopPropagation()} />
+        ? <input type="color" defaultValue={hex()} ref={el => { if (el && !colorFrame.current && el.value !== hex()) el.value = hex(); }} aria-label={sl.label} onInput={e => {
+          const value = e.currentTarget.value;
+          cancelAnimationFrame(colorFrame.current);
+          colorFrame.current = requestAnimationFrame(() => { colorFrame.current = 0; fromHex(value); });
+        }} onPointerDown={(e) => e.stopPropagation()} />
         : sl.kind === 'tex'
           ? <select className="mono" value={sl.text} aria-label={sl.label} onChange={(e) => set(e.target.value)} onPointerDown={(e) => e.stopPropagation()}>{SAMPLERS.map((x) => <option key={x} value={x}>{x.replace('iChannel', 'Texture ').replace('iBuffer', 'Buffer ')}</option>)}</select>
           : sl.text !== sl.label && <span className={sl.kind === 'wire' ? 'val ref' : 'val'}>{sl.text}</span>}
@@ -99,9 +105,8 @@ export function Note({ text, className, label, editing, onEdit, onSave, style }:
   return text ? <button className={className} style={style} title="Click to edit this comment" onPointerDown={(e) => e.stopPropagation()} onClick={() => onEdit(true)}>{text}</button> : null;
 }
 
-export function Graph(p: { functions: Fn[]; texture?: (i: number) => React.ReactNode; inspect?: boolean; pin?: string; onPin?: () => void; fn: Fn; lang: Lang; layout: Layout; sel: string | null; locked: boolean; onSel: (key: string | null) => void; edit: Edit; onLayout: (l: Layout) => void; onAdd: (b: Block, at: { x: number; y: number }, wire?: { name: string; type: string }, base?: Layout) => void }) {
+export function Graph(p: { onOpen: (index: number) => void; texture?: (i: number) => React.ReactNode; pin?: string; onPin?: () => void; fn: Fn; lang: Lang; layout: Layout; sel: string | null; locked: boolean; onSel: (key: string | null) => void; edit: Edit; onLayout: (l: Layout) => void; onAdd: (b: Block, at: { x: number; y: number }, wire?: { name: string; type: string }, base?: Layout) => void }) {
   const { fn, lang, edit } = p;
-  const [detail, setDetail] = useState<NodeV | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const { nodes, wires } = useMemo(() => viewFn(fn, lang), [fn, lang]);
   const [cols, setCols] = useState(3);
@@ -131,7 +136,7 @@ export function Graph(p: { functions: Fn[]; texture?: (i: number) => React.React
   };
   const arrange = () => { const b = host.current!.getBoundingClientRect(); if (b.width) setCols(bestCols(nodes, wires, b.width - 48, b.height - 88)); setArranged((n) => n + 1); };
   useLayoutEffect(arrange, [fn.name]);
-  useLayoutEffect(() => { if (arranged) fit(p.inspect ? 0.35 : 0.6); }, [arranged]);
+  useLayoutEffect(() => { if (arranged) fit(0.25); }, [arranged]);
 
   const pan = (e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as Element;
@@ -204,11 +209,10 @@ export function Graph(p: { functions: Fn[]; texture?: (i: number) => React.React
     trackPointer(e, mv, up);
   };
   const key = (e: React.KeyboardEvent) => {
-    if (p.inspect) return;
     if (e.target === host.current && e.key.toLowerCase() === 'f' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault(); p.onPin?.(); return;
     }
-    if (e.target === host.current && e.key === 'Enter' && p.sel) setDetail(nodes.find(n => n.key === p.sel) ?? null);
+    if (e.target === host.current && e.key === 'Enter' && p.sel) p.onOpen(nodes.find(n => n.key === p.sel)?.idx ?? -1);
     if ((e.key === ' ' || e.key === 'Tab') && e.target === host.current) { e.preventDefault(); const b = host.current!.getBoundingClientRect(); openPick(b.left + last.current.x, b.top + last.current.y); return; }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && p.sel && !p.locked) { const n = nodes.find((x) => x.key === p.sel); if (n && n.idx >= 0) { e.preventDefault(); edit((d) => duplicate(d, fn.name, n.idx)); } return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && p.sel && !p.locked) { const n = nodes.find((x) => x.key === p.sel); if (n && n.idx >= 0) { e.preventDefault(); edit((d) => removeNode(d, fn.name, n.idx)); p.onSel(null); } }
@@ -218,9 +222,9 @@ export function Graph(p: { functions: Fn[]; texture?: (i: number) => React.React
 
   return (
     <>
-    <div className={`graph${p.locked && !p.inspect ? ' locked' : ''}`} ref={host} tabIndex={0} onPointerDownCapture={pan}
+    <div className={`graph${p.locked ? ' locked' : ''}`} ref={host} tabIndex={0} onPointerDownCapture={pan}
       onContextMenu={(e) => { if (!(e.target as Element).closest('input, textarea')) e.preventDefault(); }} onKeyDown={key} onPointerMove={(e) => { const b = host.current!.getBoundingClientRect(); last.current = { x: e.clientX - b.left, y: e.clientY - b.top }; }}
-      onDoubleClick={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('world')) openPick(e.clientX, e.clientY); }} onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault(); }} onDrop={p.inspect ? undefined : drop} aria-label={`Block graph for ${fn.name}`}>
+      onDoubleClick={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('world')) openPick(e.clientX, e.clientY); }} onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault(); }} onDrop={drop} aria-label={`Block graph for ${fn.name}`}>
       <div className="world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
         <svg className="wires" aria-hidden="true">
           {wires.map((w, i) => <path key={i} d={paths[i]} className={p.sel === w.from || p.sel === w.to ? 'hot' : ''} />)}
@@ -228,12 +232,13 @@ export function Graph(p: { functions: Fn[]; texture?: (i: number) => React.React
         </svg>
         {nodes.map((n) => {
           const q = pos(n.key);
+          const treatment = BY_NAME.get(n.icon)?.treatment;
           return (
             <div key={n.key} className={`node${p.sel === n.key ? ' sel' : ''}${p.pin === n.key ? ' pinned' : ''}`} onDoubleClick={(e) => {
               if ((e.target as Element).closest('button, input, select, textarea, [data-slot]')) return;
-              e.stopPropagation(); setDetail(n);
+              e.stopPropagation(); p.onOpen(n.idx);
             }} style={{ left: q.x, top: q.y, width: NODE_W }} onPointerDown={(e) => { e.stopPropagation(); p.onSel(n.key); host.current!.focus(); }}>
-              <div className="head" onPointerDown={(e) => dragNode(e, n)} title={[n.doc, 'Double-click to inspect'].filter(Boolean).join(' ')}>
+              <div className="head" onPointerDown={(e) => dragNode(e, n)} title={[n.doc, 'Double-click to open'].filter(Boolean).join(' ')}>
                 <BlockIcon cat={n.cat} name={n.icon} size={24} /><span className="title">{n.title}</span>
                 {n.kind !== 'in' && n.outs[0] && <span className="out">{n.outs[0].name}</span>}
                 {n.kind !== 'in' && n.outs[0] && <button className="port outp" aria-label={`Drag a wire from ${n.outs[0].name}`} onPointerDown={(e) => dragWire(e, n, 0)} />}
@@ -247,9 +252,12 @@ export function Graph(p: { functions: Fn[]; texture?: (i: number) => React.React
                 <div className="row outrow" key={o.name}><span className="label">{o.type}</span><span className="val">{o.name}</span>
                   <button className="port outp" aria-label={`Drag a wire from ${o.name}`} onPointerDown={(e) => dragWire(e, n, i)} /></div>
               ))}
-              {n.slots.map((sl) => p.inspect ?
-                <div className="row" key={sl.key} title={sl.text}><i className={`port in${sl.refs.length ? ' on' : ''}`} /><span className="label">{sl.label}</span><span className="val">{sl.text}</span></div>
-                : <SlotRow key={sl.key} n={n} sl={sl} fnName={fn.name} lang={lang} edit={edit} wiring={wire ? wire.type : null} />)}
+              {n.slots.map((sl) => <SlotRow key={sl.key} n={n} sl={sl} fnName={fn.name} lang={lang} edit={edit} wiring={wire ? wire.type : null} />)}
+              {treatment && <label className="row tex"><span className="label">Pattern</span>
+                <select aria-label="Pattern" value={n.icon} disabled={p.locked} onPointerDown={e => e.stopPropagation()}
+                  onChange={e => edit(d => changePattern(d, fn.name, n.idx, e.target.value))}>
+                  {patterns.get(treatment)?.map(b => <option key={b.name} value={b.name}>{b.field}</option>)}
+                </select></label>}
               {p.texture && n.slots.map(s => s.kind === 'tex' && s.text.startsWith('iChannel') && <div key={s.key}>{p.texture!(Number(s.text.slice(8)))}</div>)}
               {n.raw.length > 0 && <pre className="raw mono">{n.raw.slice(0, 10).join('\n')}</pre>}
               <Note className="note" text={n.note} label={`Comment on ${n.title}`} editing={noting === n.key} style={n.note ? { height: noteH(n.note) } : undefined} onEdit={(on) => setNoting(on && !p.locked ? n.key : null)} onSave={(t) => edit((d) => setNote(d, fn.name, n.idx, t))} />
@@ -259,7 +267,7 @@ export function Graph(p: { functions: Fn[]; texture?: (i: number) => React.React
       </div>
       {pick && <QuickAdd x={Math.max(8, pick.sx)} y={Math.max(8, pick.sy)} type={pick.wire?.type} onClose={() => { setPick(null); host.current?.focus(); }}
         onPick={(b) => { p.onAdd(b, { x: Math.round(pick.wx), y: Math.round(pick.wy) }, pick.wire, snapshot()); setPick(null); host.current?.focus(); }} />}
-      <div className="graph-hint">{p.inspect ? 'Double-click a block to inspect' : 'Right-click or Space to add'}</div>
+      <div className="graph-hint">Right-click or Space to add</div>
       <div className="graph-tools">
         <button onClick={() => zoom(0.8)} aria-label="Zoom out"><Minus size={13} weight="bold" /></button>
         <span className="zoom">{Math.round(view.k * 100)}%</span>
@@ -269,33 +277,6 @@ export function Graph(p: { functions: Fn[]; texture?: (i: number) => React.React
         <button onClick={() => { p.onLayout(others()); arrange(); }}><MagicWand size={14} />Tidy</button>
       </div>
     </div>
-    {detail && <Details node={detail} fn={fn} lang={lang} functions={p.functions} close={() => { setDetail(null); host.current?.focus(); }} />}
-    </>
-  );
-}
-
-function Details({ node, fn, lang, functions, close }: {
-  node: NodeV; fn: Fn; lang: Lang; functions: Fn[]; close: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [layout, setLayout] = useState<Layout>({});
-  const [sel, select] = useState<string | null>(null);
-  useLayoutEffect(() => { dialog.current!.showModal(); }, []);
-  const stmt = fn.body[node.idx];
-  const expr = stmt && stmt.k !== 'raw' ? stmt.e : null;
-  const callee = expr?.k === 'call' ? functions.find(f => f.name === expr.f) ?? BY_NAME.get(expr.f)?.fn : undefined;
-  const source = callee ? print({ items: [callee] }, lang).text : stmt ? printStmt(stmt, lang) : print({ items: [fn] }, lang).text.split('{')[0];
-  return (
-    <dialog ref={dialog} className="composition" aria-label={node.title + ' details'} onClose={close}
-      onClick={(e) => { if (e.target === e.currentTarget) dialog.current?.close(); }}>
-      <header><BlockIcon cat={node.cat} name={node.icon} size={24} /><strong>{node.title}</strong>
-        <span>{node.doc}</span><button className="icon" aria-label="Close details" onClick={() => dialog.current?.close()}><X size={18} /></button>
-      </header>
-      <div className="bindings">{node.slots.map((s, i) => <code key={s.key}>{callee?.params[i]?.name ?? s.label} = {s.text}</code>)}
-        {node.outs.map(o => <code key={o.name}>→ {o.type} {o.name}</code>)}</div>
-      {callee && <Graph inspect locked fn={callee} functions={functions} lang={lang} layout={layout} onLayout={setLayout}
-        sel={sel} onSel={select} edit={() => {}} onAdd={() => {}} />}
-      <pre className="mono">{source}</pre>
-    </dialog>
+  </>
   );
 }

@@ -27,8 +27,8 @@ Known limits: comments are kept only when they sit on their own line before a st
 | `web/src/lang/` | compiler (`lang.ts`), block library (`stdlib.ts`), shader assembly/export (`build.ts`), graph view + edits (`graph.ts`) |
 | `web/src/gl/` | WebGL2 runner and thumbnails |
 | `web/src/ui/` | `Library`, `Editor`, `Graph`, `Code`, `Preview` |
-| `web/src/data/` | bundled shaders (`seeds.ts`, `tutorials.ts`), Supabase + drafts (`store.ts`) |
-| `supabase/schema.sql` | library table and access rules |
+| `web/src/data/` | bundled shaders (`seeds.ts`, `tutorials.ts`), sharing and drafts (`store.ts`) |
+| `api/shaders.js` | passkeys, temporary links and publishing |
 
 ## Run
 
@@ -37,12 +37,13 @@ cd web && npm install && npm run dev      # http://localhost:5173
 npm test                                  # compiler round-trip tests
 ```
 
-## Deploy (Vercel + Supabase)
+## Deploy on Vercel
 
-1. Supabase: create a project, run `supabase/schema.sql`, add your user and insert it into `owners` (see the end of that file).
-2. Vercel: works with the project root at the repository or at `web/`; set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-3. Sign in from the library footer ("Owner sign in"); the editor then shows **Publish**, which adds the open shader to the public library.
+Use the repository root and connect a private Vercel Blob store to production.
+The API accepts same-origin requests from https://shaddy.net and uses passkeys for publishing.
+Guests can share a snapshot for two hours. The API checks expiry on every open.
+Blob storage removes expired snapshots separately with a one-day TTL.
+Published links work until the author unpublishes them. The library lists the latest twelve.
+Local Vite runs the editor and bundled examples without the sharing API.
 
-Shaders in `web/src/data/seeds.ts` are always in the library, with or without Supabase.
-
-`backend/`, `docs/` and `handoff/` belong to the previous version of the site and are not used by this one.
+`backend/`, `supabase/`, `docs/` and `handoff/` are from previous versions.

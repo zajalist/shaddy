@@ -6,7 +6,7 @@ import { parse, fns, type Fn } from './lang';
 
 export interface ArgMeta { name: string; type: string; def: string; min?: number; max?: number; color?: boolean }
 export interface Block {
-  treatment?: string;
+  treatment?: string; field?: string;
   name: string; label: string; cat: string; doc: string;
   type: string; args: ArgMeta[]; varName: string;
   tpl?: string; // expression template for blocks that are not library functions
@@ -30,6 +30,36 @@ const RAW: [cat: string, label: string, spec: string, src: string, doc: string][
   ['Move', 'Ripple', 'p=uv amount=0.03:0:0.3 waves=12.0:1:40 t=iTime', `vec2 ripple(vec2 p, float amount, float waves, float t) { return p + amount * sin(waves * p.yx + t); }`, 'Wobbles the space like water.'],
   ['Move', 'Kaleidoscope', 'p=uv slices=6.0:2:16', `vec2 kaleidoscope(vec2 p, float slices) { float s = 6.28318 / slices; float a = abs(mod(atan(p.y, p.x), s) - 0.5 * s); return length(p) * vec2(cos(a), sin(a)); }`, 'Mirrors the space into slices.'],
   ['Move', 'Fisheye', 'p=uv amount=0.5:-1:2', `vec2 fisheye(vec2 p, float amount) { return p * (1.0 + amount * dot(p, p)); }`, 'Bends the space like a wide lens.'],
+
+  // Signed distances are negative inside. Keep the mask conversion separate.
+  ['SDF', 'Disk', 'p=uv radius=0.3:0:1', `float sdDisk(vec2 p,float radius){return length(p)-radius;}`, 'Signed distance to a circle.'],
+  ['SDF', 'Rounded rectangle', 'p=uv size=vec2(0.4,0.25) radius=0.06:0:0.5', `float sdRectangle(vec2 p,vec2 size,float radius){float r=min(radius,min(abs(size.x),abs(size.y)));vec2 q=abs(p)-abs(size)+r;return length(max(q,0.0))+min(max(q.x,q.y),0.0)-r;}`, 'Rounded corners inside fixed half extents.'],
+  ['SDF', 'Regular polygon', 'p=uv sides=6.0:3:24 radius=0.35:0:1', `float sdPolygon(vec2 p,float sides,float radius){float a=3.14159265/max(3.0,floor(sides+0.5));float t=mod(atan(p.y,p.x+0.0000001)+a,2.0*a)-a;vec2 q=length(p)*vec2(cos(t),sin(t));float y=radius*sin(a);q-=vec2(radius*cos(a),clamp(q.y,-y,y));return sign(q.x)*length(q);}`, 'Distance to the nearest side or vertex.'],
+  ['SDF', 'Line capsule', 'p=uv a=vec2(-0.3,-0.1) b=vec2(0.3,0.1) radius=0.05:0:0.5', `float sdStroke(vec2 p,vec2 a,vec2 b,float radius){vec2 v=b-a;float t=clamp(dot(p-a,v)/max(dot(v,v),0.000001),0.0,1.0);return length(p-a-v*t)-radius;}`, 'A stroke between two points with round ends.'],
+  ['SDF', 'Arc', 'p=uv radius=0.32:0:1 angle=2.0:0:3.14159 width=0.04:0:0.3', `float sdArc(vec2 p,float radius,float angle,float width){float a=clamp(atan(p.y,p.x+0.0000001),-angle,angle);return length(p-radius*vec2(cos(a),sin(a)))-width;}`, 'A circular stroke with adjustable sweep.'],
+  ['SDF', 'Half plane', 'p=uv angle=0.5:-3.14:3.14 offset=0.0:-1:1', `float sdHalfPlane(vec2 p,float angle,float offset){return dot(p,vec2(cos(angle),sin(angle)))-offset;}`, 'Slice along a line with an oriented normal.'],
+  ['SDF', 'Crescent', 'p=uv radius=0.36:0:1 cut=0.32:0:1 shift=0.15:-1:1', `float sdCrescent(vec2 p,float radius,float cut,float shift){return max(length(p)-radius,cut-length(p-vec2(shift,0.0)));}`, 'Cut an offset disk out of a moon.'],
+  ['SDF', 'Lens', 'p=uv radius=0.45:0:1 gap=0.2:0:1', `float sdLens(vec2 p,float radius,float gap){return length(vec2(abs(p.x)+gap,p.y))-radius;}`, 'Intersection of two circular profiles.'],
+  ['SDF', 'Superellipse', 'p=uv exponent=4.0:1:12 radius=0.35:0:1', `float sdSuperellipse(vec2 p,float exponent,float radius){vec2 q=pow(abs(p),vec2(exponent));return pow(q.x+q.y,1.0/exponent)-radius;}`, 'Implicit profile from a diamond to a squircle.'],
+  ['SDF', 'Cylinder', 'p=p radius=0.65:0:3 height=1.0:0:4', `float sdCylinder(vec3 p,float radius,float height){vec2 q=vec2(length(p.xz)-radius,abs(p.y)-height);return min(max(q.x,q.y),0.0)+length(max(q,0.0));}`, 'Capped cylinder along Y.'],
+  ['SDF', 'Cone', 'p=p radius=0.8:0:3 height=1.0:0.01:4', `float sdCone(vec3 p,float radius,float height){vec2 q=vec2(length(p.xz),height-p.y);vec2 edge=vec2(radius,2.0*height);float side=length(q-edge*clamp(dot(q,edge)/max(dot(edge,edge),0.000001),0.0,1.0));float cap=length(q-vec2(min(q.x,radius),edge.y));return min(side,cap)*(q.x*edge.y<radius*q.y&&q.y<edge.y?-1.0:1.0);}`, 'A solid cone with a flat base.'],
+  ['SDF', 'Octahedron', 'p=p size=1.2:0:4', `float sdOctahedron(vec3 p,float size){return (dot(abs(p),vec3(1.0))-size)*0.577350269;}`, 'Conservative distance to eight triangular faces.'],
+  ['SDF', 'Tetrahedron', 'p=p size=0.7:0:3', `float sdTetrahedron(vec3 p,float size){return (max(abs(p.x+p.y)+p.z,abs(p.x-p.y)-p.z)-size)*0.577350269;}`, 'Four face planes of a regular tetrahedron.'],
+  ['SDF', 'Ellipsoid', 'p=p radii=vec3(1.0,0.6,0.45)', `float sdEllipsoid(vec3 p,vec3 radii){vec3 r=max(abs(radii),vec3(0.0001));return (length(p/r)-1.0)*min(r.x,min(r.y,r.z));}`, 'Safe distance bound for a stretched sphere.'],
+  ['SDF', 'Box frame', 'p=p size=vec3(0.8,0.8,0.8) width=0.08:0.001:0.5', `float sdFrame(vec3 p,vec3 size,float width){vec3 q=abs(p)-size;vec3 a=abs(q)-width;return min(max(q.x,max(a.y,a.z)),min(max(q.y,max(a.x,a.z)),max(q.z,max(a.x,a.y))));}`, 'Twelve square beams surrounding an empty box.'],
+  ['SDF', 'Link', 'p=p span=0.5:0:2 radius=0.5:0:2 tube=0.12:0:1', `float sdLink(vec3 p,float span,float radius,float tube){vec2 q=vec2(p.x,max(abs(p.y)-span,0.0));return length(vec2(length(q)-radius,p.z))-tube;}`, 'A chain link with straight sides.'],
+  ['SDF', 'Extrude', 'd=d z=0.0:-2:2 height=0.3:0:2', `float sdExtrude(float d,float z,float height){vec2 q=vec2(d,abs(z)-height);return min(max(q.x,q.y),0.0)+length(max(q,0.0));}`, 'Give a flat distance profile depth along an axis.'],
+  ['SDF', 'Revolve', 'p=p radius=0.7:0:3', `vec2 sdRevolve(vec3 p,float radius){return vec2(length(p.xz)-radius,p.y);}`, 'Feed these coordinates to a flat profile to turn it around Y.'],
+  ['SDF', 'Offset boundary', 'd=d amount=0.05:-1:1', `float sdOffset(float d,float amount){return d-amount;}`, 'Grow or erode a distance field.'],
+  ['SDF', 'Exclusive union', 'a=d b=d', `float sdXor(float a,float b){return max(min(a,b),-max(a,b));}`, 'Keep only the parts that do not overlap.'],
+  ['SDF', 'Chamfer union', 'a=d b=d width=0.1:0:1', `float sdChamfer(float a,float b,float width){return min(min(a,b),(a+b-width)*0.70710678);}`, 'Cut a flat bevel across a right angle join.'],
+  ['SDF', 'Smooth intersection', 'a=d b=d width=0.1:0.001:1', `float sdBlendMax(float a,float b,float width){float h=max(width-abs(a-b),0.0);return max(a,b)+0.25*h*h/max(width,0.00001);}`, 'Round the edge where two interiors meet.'],
+  ['SDF', 'Smooth subtraction', 'a=d b=d width=0.1:0.001:1', `float sdBlendCut(float a,float b,float width){return sdBlendMax(a,-b,width);}`, 'Carve a recess with a soft lip.'],
+  ['SDF', 'Fill mask', 'd=d', `float sdFill(float d){float w=max(0.5*fwidth(d),0.000001);return 1.0-smoothstep(-w,w,d);}`, 'Antialiased coverage of the interior.'],
+  ['SDF', 'Outline mask', 'd=d width=0.012:0:0.2', `float sdOutline(float d,float width){return sdFill(abs(d)-width);}`, 'An antialiased stroke along a boundary.'],
+  ['SDF', 'Distance bands', 'd=d period=0.08:0.001:1', `float sdBands(float d,float period){return abs(fract(d/max(period,0.00001)+0.5)-0.5)*2.0;}`, 'Repeat contours inside and outside the surface.'],
+  ['SDF', 'Edge light', 'd=d falloff=25.0:0:120', `float sdEdgeLight(float d,float falloff){return exp(-abs(d)*falloff);}`, 'A halo that decays on both sides of a contour.'],
+  ['SDF', 'Field direction', 'd=d', `vec2 sdDirection(float d){vec2 g=vec2(dFdx(d),dFdy(d));return g/max(length(g),0.000001);}`, 'Unit screen gradient for distortion and edge shading.'],
 
   // -- Shape (2D, 1 inside / 0 outside)
   ['Shape', 'Circle', 'p=uv radius=0.25:0:1', `float circle(vec2 p, float radius) { return 1.0 - smoothstep(radius - 0.004, radius + 0.004, length(p)); }`, 'A filled circle.'],
@@ -280,7 +310,7 @@ function parseSpec(spec: string): Record<string, Partial<ArgMeta>> {
   return out;
 }
 
-export const BLOCKS: Block[] = [
+const definitions: Block[] = [
   ...RAW.map(([cat, label, spec, src, doc]): Block => {
     const fn = fns(parse(src).doc)[0]!;
     const meta = parseSpec(spec);
@@ -300,7 +330,8 @@ export const BLOCKS: Block[] = [
       return { type, name, ...meta[name] } as ArgMeta;
     });
     let fn: Fn | undefined;
-    return { cat, label, name, type, src, args, doc, treatment, varName: name.slice(2,3).toLowerCase() + name.slice(3),
+    return { cat, label: treatment ?? label, field: treatment ? label.slice(0, -treatment.length - 1) : undefined,
+      name, type, src, args, doc, treatment, varName: name.slice(2,3).toLowerCase() + name.slice(3),
       get fn() { return fn ??= fns(parse(src).doc)[0]; } };
   }),
   ...TPL.map(([cat, label, type, varName, tpl, doc]): Block => ({ name: '', label, cat, doc, type, varName, tpl, args: [] })),
@@ -308,12 +339,21 @@ export const BLOCKS: Block[] = [
 // Leave four of WebGL2's sixteen fragment texture units for feedback buffers.
 export const CHANNELS = Array.from({ length: 12 }, (_, i) => 'iChannel' + i);
 export const SAMPLERS = [...CHANNELS, 'iBufferA', 'iBufferB', 'iBufferC', 'iBufferD'];
-export const BY_NAME = new Map(BLOCKS.filter((b) => b.name).map((b) => [b.name, b]));
-export const CATS = ['Start', 'Shape', 'Pattern', 'Light', 'Abstract', 'Cinema', 'Field', 'Surface', 'Print', 'Optics', 'Wipe', 'Warp', 'Color', 'Look', 'Picture', 'Buffer', 'Move', '3D shape', '3D space', 'Camera', '3D light', 'Math'];
+export const BY_NAME = new Map(definitions.filter((b) => b.name).map((b) => [b.name, b]));
+// Keep the old GLSL names readable, but expose each operation only once.
+export const patterns = new Map<string, Block[]>();
+export const BLOCKS = definitions.filter(b => {
+  if (!b.treatment) return true;
+  const options = patterns.get(b.treatment) ?? [];
+  options.push(b);
+  patterns.set(b.treatment, options);
+  return options.length === 1;
+});
+export const CATS = ['Start', 'Shape', 'SDF', 'Pattern', 'Light', 'Abstract', 'Cinema', 'Field', 'Surface', 'Print', 'Optics', 'Wipe', 'Warp', 'Color', 'Look', 'Picture', 'Buffer', 'Move', '3D shape', '3D space', 'Camera', '3D light', 'Math'];
 export const CAT_COLOR: Record<string, string> = {
   Cinema: '#c98a12', Field: '#5b8f3a', Surface: '#1f8a70', Print: '#b8506a', Optics: '#c98a12', Wipe: '#c2562d', Warp: '#3f63c9',
   Start: '#6b7178', Shape: '#1f8a70', Pattern: '#5b8f3a', Light: '#c98a12', Color: '#b8506a', Picture: '#c2562d', Abstract: '#c98a12', Look: '#c2562d', Buffer: '#c8703f',
-  Move: '#3f63c9', '3D shape': '#1f8f7d', '3D space': '#5a72cf', Camera: '#2f8db0', '3D light': '#7d5bb5', Math: '#6b7178',
+  SDF: '#1f8f7d', Move: '#3f63c9', '3D shape': '#1f8f7d', '3D space': '#5a72cf', Camera: '#2f8db0', '3D light': '#7d5bb5', Math: '#6b7178',
   Screen: '#6a2428', Return: '#6a2428', Code: '#6b7178',
 };
 export const TYPE_COLOR: Record<string, string> = { float: '#6b7178', int: '#6b7178', bool: '#6b7178', vec2: '#3f63c9', vec3: '#b8506a', vec4: '#7d5bb5', sampler2D: '#c2562d' };

@@ -1,7 +1,7 @@
 // Turns a document into something runnable: the user's code plus only the
 // library blocks it actually uses.
 import { parseExpr, parse, print, fns, idents, tokenize, type Doc, type Lang } from './lang';
-import { nodeKey } from './graph';
+import { nodeKey, slotsOf } from './graph';
 import { BY_NAME, CHANNELS } from './stdlib';
 
 const DEPS = new Map<string, string[]>();
@@ -57,6 +57,30 @@ const GLSL_MAIN = glslMain('mainImage', false);
 export function passNames(doc: Doc): string[] {
   const have = new Set(fns(doc).map((f) => f.name));
   return [...['A', 'B', 'C', 'D'].filter((l) => have.has('buffer' + l)), 'image'];
+}
+
+// Bind adjustable colors as uniforms only in the editor. Exported code keeps its literals.
+export function liveColors(doc: Doc) {
+  const values: number[] = [];
+  const items = doc.items.map(fn => {
+    if (fn.k !== 'fn') return fn;
+    const body = fn.body.map(s => {
+      if (s.k === 'raw' || (s.k === 'let' && s.isConst) || s.e?.k !== 'call') return s;
+      const { slots } = slotsOf(s, 'glsl');
+      if (!slots.some(slot => slot.kind === 'color')) return s;
+      const a = s.e.a.map((arg, i) => {
+        if (slots[i]?.kind !== 'color' || arg.k !== 'call' || values.length >= 384) return arg;
+        const rgb = arg.a.map(x => x.k === 'num' ? Number(x.v) : NaN);
+        if (!rgb.every(Number.isFinite)) return arg;
+        const index = values.length / 3;
+        values.push(...rgb);
+        return parseExpr(`shaddyLiveRGB[${index}]`)!;
+      });
+      return { ...s, e: { ...s.e, a } };
+    });
+    return { ...fn, body };
+  });
+  return { doc: { items }, colors: new Float32Array(values) };
 }
 
 /** Replace only the final display pass. Feedback buffers keep their original programs. */

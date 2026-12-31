@@ -9,7 +9,7 @@ void main() {
 import { demoBeat, type Sound } from './sound';
 
 export interface GLError { line: number; msg: string }
-export interface Pass { name: string; src: string } // name: 'A'..'D' or 'image'
+export interface Pass { name: string; src: string; colors?: Float32Array } // name: 'A'..'D' or 'image'
 import { CHANNELS } from '../lang/stdlib';
 interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer }
 const LETTERS = ['A', 'B', 'C', 'D'];
@@ -98,6 +98,7 @@ export class Renderer {
       const buf = this.bufs.get(pass.name);
       gl.bindFramebuffer(gl.FRAMEBUFFER, buf ? buf.write.fbo : null);
       gl.viewport(0, 0, w, h); gl.useProgram(p);
+      if (pass.colors) gl.uniform3fv(gl.getUniformLocation(p, 'shaddyLiveRGB[0]'), pass.colors);
       gl.uniform3f(gl.getUniformLocation(p, 'iResolution'), w, h, 1);
       gl.uniform1f(gl.getUniformLocation(p, 'iTime'), time);
       gl.uniform1i(gl.getUniformLocation(p, 'iFrame'), this.frameNo);

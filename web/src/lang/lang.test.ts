@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parse, print, parseExpr, printExpr, fns, type Lang } from './lang';
-import { BLOCKS, BY_NAME } from './stdlib';
-import { previewNode, assemble, exportSource } from './build';
-import { addBlock, addBuffer, connect, duplicate, noteText, pullOut, removeNode, setNote, setSlot, shuffle, viewFn } from './graph';
+import { BLOCKS, BY_NAME, patterns } from './stdlib';
+import { liveColors, previewNode, assemble, exportSource } from './build';
+import { changePattern, addBlock, addBuffer, connect, duplicate, noteText, pullOut, removeNode, setNote, setSlot, shuffle, viewFn } from './graph';
 import { STARTER } from '../data/seeds';
 import { BUNDLED as SEEDS } from '../data/store';
 
@@ -159,6 +159,25 @@ describe('graph edits', () => {
 });
 
 describe('studio blocks and live inspection', () => {
+  it('keeps one palette item per effect and swaps fields without changing arguments', () => {
+    for (const [name, variants] of patterns) {
+      expect(BLOCKS.filter(b => b.treatment === name)).toHaveLength(1);
+      const first = variants[0], last = variants.at(-1)!;
+      const { doc } = addBlock(parse(STARTER).doc, 'mainImage', first);
+      const changed = changePattern(doc, 'mainImage', fns(doc)[0].body.length - 2, last.name);
+      expect(print(changed).text).toBe(print(doc).text.replace(first.name + '(', last.name + '('));
+      expect(assemble(changed).src).toContain(last.name + '(');
+    }
+  });
+  it('changes picker values without changing shader source or saved code', () => {
+    const doc = parse(STARTER).doc;
+    const a = liveColors(doc);
+    const b = liveColors(parse(STARTER.replace('0.6, 0.2', '0.1, 0.9')).doc);
+    expect(a.colors).toHaveLength(3);
+    expect(a.colors).not.toEqual(b.colors);
+    expect(assemble(a.doc).src).toBe(assemble(b.doc).src);
+    expect(exportSource(doc, 'glsl')).not.toContain('shaddyLiveRGB');
+  });
   it('has unique function names and usable default arguments', () => {
     const named = BLOCKS.filter(b => b.name);
     expect(new Set(named.map(b => b.name)).size).toBe(named.length);

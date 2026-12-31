@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@radix-ui/themes';
 import { Plus } from '@phosphor-icons/react';
 import { Link, go } from '../main';
-import { listShaders, supabase } from '../data/store';
+import { api, BUNDLED } from '../data/store';
 import { Logo } from './Icon';
 import type { Shader } from '../data/seeds';
 import { fns, parse } from '../lang/lang';
@@ -36,36 +36,9 @@ function Card({ s, delay }: { s: Shader; delay: number }) {
   );
 }
 
-function Owner() {
-  const [open, setOpen] = useState(false);
-  const [email, setEmail] = useState<string | null>(null);
-  const [msg, setMsg] = useState('');
-  useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? null));
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setEmail(s?.user.email ?? null));
-    return () => data.subscription.unsubscribe();
-  }, []);
-  if (!supabase) return null;
-  if (email) return <span>Signed in as {email} <button className="link" onClick={() => supabase!.auth.signOut()}>sign out</button></span>;
-  if (!open) return <button className="link" onClick={() => setOpen(true)}>Owner sign in</button>;
-  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault(); const f = new FormData(e.currentTarget);
-    const { error } = await supabase!.auth.signInWithPassword({ email: String(f.get('email')), password: String(f.get('password')) });
-    setMsg(error?.message ?? '');
-  };
-  return (
-    <form className="owner" onSubmit={submit}>
-      <label>Email <input name="email" type="email" required autoComplete="username" /></label>
-      <label>Password <input name="password" type="password" required autoComplete="current-password" /></label>
-      <button>Sign in</button>{msg && <span role="alert">{msg}</span>}
-    </form>
-  );
-}
-
 export function Library() {
-  const [list, setList] = useState<Shader[] | null>(null);
-  useEffect(() => { document.title = 'Shaddy'; listShaders().then(setList); }, []);
+  const [recent, setRecent] = useState<Pick<Shader, 'id' | 'title' | 'author'>[]>([]);
+  useEffect(() => { document.title = 'Shaddy'; api('library').then(setRecent).catch(() => {}); }, []);
   return (
     <div className="library">
       <header className="bar">
@@ -76,9 +49,12 @@ export function Library() {
       </header>
       <main className="grid">
         <h1 className="grid-title">Library</h1>
-        {list?.map((s, i) => <Card key={s.id} s={s} delay={(i % 12) * 30} />)}
+        {recent.length > 0 && <><h2 className="grid-title">Recently published</h2>
+          {recent.map(s => <Link key={s.id} to={'/s/' + s.id} className="card"><span className="card-title">{s.title}</span><span className="card-by">{s.author}</span></Link>)}
+          <h2 className="grid-title">Examples</h2></>}
+        {BUNDLED.map((s, i) => <Card key={s.id} s={s} delay={(i % 12) * 30} />)}
       </main>
-      <footer className="foot dim"><Owner /></footer>
+
     </div>
   );
 }

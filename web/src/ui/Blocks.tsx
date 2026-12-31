@@ -48,9 +48,7 @@ function Item({ b, active, detail, onPick, onHover }: { b: Block; active?: boole
 export function Palette({ onAdd }: { onAdd: (b: Block) => void }) {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('Light');
-  const [treatment, setTreatment] = useState('');
   const family = VISIBLE.filter(b => b.cat === cat);
-  const treatments = [...new Set(family.map(b => b.treatment).filter(Boolean))];
   const [hover, setHover] = useState<Block | null>(null);
   const found = useMemo(() => (q ? searchBlocks(q) : null), [q]);
   return (
@@ -63,16 +61,12 @@ export function Palette({ onAdd }: { onAdd: (b: Block) => void }) {
       </div>
       <div className="palette-body">
         <nav className="rail" aria-label="Block families">
-          {CATS.map((c) => <button key={c} className="cat" aria-pressed={!found && c === cat} onClick={() => { setCat(c); setQ(''); setTreatment(''); setHover(null); }}><BlockIcon cat={c} size={22} /><span>{c}</span></button>)}
+          {CATS.map((c) => <button key={c} className="cat" aria-pressed={!found && c === cat} onClick={() => { setCat(c); setQ(''); setHover(null); }}><BlockIcon cat={c} size={22} /><span>{c}</span></button>)}
         </nav>
         <div className="palette-side">
-          {!found && treatments.length > 0 && <select className="treatment" aria-label="Filter effects" value={treatment} onChange={e => setTreatment(e.target.value)}>
-            <option value="">All effects</option>
-            {treatments.map(name => <option key={name}>{name}</option>)}
-          </select>}
-          <ScrollArea key={cat+treatment} scrollbars="vertical" className="palette-list">
+          <ScrollArea key={cat} scrollbars="vertical" className="palette-list">
             <h2>{found ? 'Results' : cat}</h2>
-            {(found ?? family.filter(b => !treatment || b.treatment === treatment)).map((b) => <Item key={b.label + b.name} b={b} onPick={onAdd} onHover={setHover} />)}
+            {(found ?? family).map((b) => <Item key={b.label + b.name} b={b} onPick={onAdd} onHover={setHover} />)}
             {found && !found.length && <p className="empty-note">No block matches “{q}”.</p>}
           </ScrollArea>
           <div className="palette-info">
