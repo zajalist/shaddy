@@ -47,7 +47,7 @@ function Owner() {
     return () => data.subscription.unsubscribe();
   }, []);
   if (!supabase) return null;
-  if (email) return <span>Signed in as {email} · <button className="link" onClick={() => supabase!.auth.signOut()}>sign out</button></span>;
+  if (email) return <span>Signed in as {email} <button className="link" onClick={() => supabase!.auth.signOut()}>sign out</button></span>;
   if (!open) return <button className="link" onClick={() => setOpen(true)}>Owner sign in</button>;
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault(); const f = new FormData(e.currentTarget);

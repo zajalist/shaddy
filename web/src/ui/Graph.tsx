@@ -223,7 +223,7 @@ export function Graph(p: { functions: Fn[]; texture?: (i: number) => React.React
               if ((e.target as Element).closest('button, input, select, textarea, [data-slot]')) return;
               e.stopPropagation(); setDetail(n);
             }} style={{ left: q.x, top: q.y, width: NODE_W }} onPointerDown={(e) => { e.stopPropagation(); p.onSel(n.key); host.current!.focus(); }}>
-              <div className="head" onPointerDown={(e) => dragNode(e, n)} title={[n.doc, 'Double-click to inspect'].filter(Boolean).join(' · ')}>
+              <div className="head" onPointerDown={(e) => dragNode(e, n)} title={[n.doc, 'Double-click to inspect'].filter(Boolean).join(' ')}>
                 <BlockIcon cat={n.cat} name={n.icon} size={24} /><span className="title">{n.title}</span>
                 {n.kind !== 'in' && n.outs[0] && <span className="out">{n.outs[0].name}</span>}
                 {n.kind !== 'in' && n.outs[0] && <button className="port outp" aria-label={`Drag a wire from ${n.outs[0].name}`} onPointerDown={(e) => dragWire(e, n, 0)} />}

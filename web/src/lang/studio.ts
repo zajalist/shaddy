@@ -1,6 +1,6 @@
 // Each field is a scalar signal. Treatments consume that signal as a material,
 // a vector field or a compositing mask. Only referenced functions ship in GLSL.
-type Entry = [string, string, string, string, string];
+type Entry = [string, string, string, string, string, string?];
 export const studio: Entry[] = [];
 const clock = 'p=uv t=iTime';
 const controls = clock + ' scale=1.0:0.1:6';
@@ -194,6 +194,6 @@ for (const [name,formula,description] of fields) {
  studio.push(['Field',name,controls,`float ${id}(vec2 p,float t,float scale) { ${body} return clamp(${formula},0.0,1.0); }`,description+'.']);
  for (const [cat,effect,type,args,spec,doc,code] of treatments) {
   const fn = id+effect.replaceAll(' ','');
-  studio.push([cat,name+' · '+effect,controls+' '+spec,`${type} ${fn}(vec2 p,float t,float scale,${args}) { float h = ${id}(p,t,scale); ${code} }`,doc+'. '+description+'.']);
+  studio.push([cat,name+' '+effect,controls+' '+spec,`${type} ${fn}(vec2 p,float t,float scale,${args}) { float h = ${id}(p,t,scale); ${code} }`,doc+'. '+description+'.',effect]);
  }
 }

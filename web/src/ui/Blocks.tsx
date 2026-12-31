@@ -9,7 +9,7 @@ const VISIBLE = BLOCKS.filter((b) => b.cat);
 export const DRAG_TYPE = 'application/x-shaddy-block';
 const RECENT = 'shaddy:recent';
 export const remember = (b: Block) => { try { const r = [b.label, ...recent().filter((x) => x !== b.label)].slice(0, 6); localStorage.setItem(RECENT, JSON.stringify(r)); } catch { /* ignore */ } };
-const recent = (): string[] => { try { return JSON.parse(localStorage.getItem(RECENT) ?? '[]'); } catch { return []; } };
+const recent = (): string[] => { try { return JSON.parse(localStorage.getItem(RECENT) ?? '[]').map((label: string) => label.replace(/ \u00b7 /g, ' ')); } catch { return []; } };
 
 /** Ranked search over name, family, function name and description. `type` keeps only blocks with an input of that type. */
 export function searchBlocks(q: string, type?: string): Block[] {
@@ -50,7 +50,7 @@ export function Palette({ onAdd }: { onAdd: (b: Block) => void }) {
   const [cat, setCat] = useState('Light');
   const [treatment, setTreatment] = useState('');
   const family = VISIBLE.filter(b => b.cat === cat);
-  const treatments = [...new Set(family.map(b => b.label.split(' · ')[1]).filter(Boolean))];
+  const treatments = [...new Set(family.map(b => b.treatment).filter(Boolean))];
   const [hover, setHover] = useState<Block | null>(null);
   const found = useMemo(() => (q ? searchBlocks(q) : null), [q]);
   return (
@@ -72,7 +72,7 @@ export function Palette({ onAdd }: { onAdd: (b: Block) => void }) {
           </select>}
           <ScrollArea key={cat+treatment} scrollbars="vertical" className="palette-list">
             <h2>{found ? 'Results' : cat}</h2>
-            {(found ?? family.filter(b => !treatment || b.label.endsWith(' · '+treatment))).map((b) => <Item key={b.label + b.name} b={b} onPick={onAdd} onHover={setHover} />)}
+            {(found ?? family.filter(b => !treatment || b.treatment === treatment)).map((b) => <Item key={b.label + b.name} b={b} onPick={onAdd} onHover={setHover} />)}
             {found && !found.length && <p className="empty-note">No block matches “{q}”.</p>}
           </ScrollArea>
           <div className="palette-info">

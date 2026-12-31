@@ -6,6 +6,7 @@ import { parse, fns, type Fn } from './lang';
 
 export interface ArgMeta { name: string; type: string; def: string; min?: number; max?: number; color?: boolean }
 export interface Block {
+  treatment?: string;
   name: string; label: string; cat: string; doc: string;
   type: string; args: ArgMeta[]; varName: string;
   tpl?: string; // expression template for blocks that are not library functions
@@ -291,7 +292,7 @@ export const BLOCKS: Block[] = [
     };
   }),
   // Don't parse hundreds of unused effect bodies on startup.
-  ...studio.map(([cat, label, spec, src, doc]): Block => {
+  ...studio.map(([cat, label, spec, src, doc, treatment]): Block => {
     const [, type, name, signature] = /^\s*(\w+)\s+(\w+)\(([^)]*)\)/.exec(src)!;
     const meta = parseSpec(spec);
     const args = signature.split(',').map(part => {
@@ -299,7 +300,7 @@ export const BLOCKS: Block[] = [
       return { type, name, ...meta[name] } as ArgMeta;
     });
     let fn: Fn | undefined;
-    return { cat, label, name, type, src, args, doc, varName: name.slice(2,3).toLowerCase() + name.slice(3),
+    return { cat, label, name, type, src, args, doc, treatment, varName: name.slice(2,3).toLowerCase() + name.slice(3),
       get fn() { return fn ??= fns(parse(src).doc)[0]; } };
   }),
   ...TPL.map(([cat, label, type, varName, tpl, doc]): Block => ({ name: '', label, cat, doc, type, varName, tpl, args: [] })),

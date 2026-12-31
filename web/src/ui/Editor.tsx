@@ -125,7 +125,7 @@ export function Editor({ id }: { id: string | null }) {
     else setToast('Select a block with a numeric or colour output');
   };
 
-  useEffect(() => { document.title = `${title} · Shaddy`; }, [title]);
+  useEffect(() => { document.title = `${title} - Shaddy`; }, [title]);
   useEffect(() => {
     if (!ready || !parsed.doc) return;
     const glsl = print(parsed.doc, 'glsl').text;
@@ -305,7 +305,7 @@ export function Editor({ id }: { id: string | null }) {
         <section className="right">
           <div className="preview-mode">
             <button aria-pressed={follow} onClick={() => { setFollow(!follow); setPin(null); }}>Node preview</button>
-            <span>{preview ? key : follow && sel ? 'Full image · no preview' : 'Full image'}</span>
+            <span>{preview ? key : follow && sel ? 'Full image (no preview)' : 'Full image'}</span>
             <button disabled={!src} aria-pressed={!!pin} onClick={togglePin} title="Pin the live output while editing other blocks">{pin ? 'Unpin' : 'Pin'} <kbd>F</kbd></button>
           </div>
           <Preview passes={passes} textures={textures} name={slug(title)} onError={setGlErr} onShuffle={() => edit((d) => shuffle(d))} onNote={setToast} />
