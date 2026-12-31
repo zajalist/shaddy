@@ -1,10 +1,16 @@
 // Turns a document into something runnable: the user's code plus only the
 // library blocks it actually uses.
-import { parse, print, fns, idents, tokenize, type Doc, type Lang } from './lang';
-import { BLOCKS, BY_NAME } from './stdlib';
+import { parseExpr, parse, print, fns, idents, tokenize, type Doc, type Lang } from './lang';
+import { BY_NAME, CHANNELS } from './stdlib';
 
 const DEPS = new Map<string, string[]>();
-for (const b of BLOCKS) if (b.src) DEPS.set(b.name, tokenize(b.src).filter((t) => t.t === 'id' && t.v !== b.name && (BY_NAME.has(t.v) || t.v === 'scene')).map((t) => t.v));
+function dependencies(name: string) {
+  if (!DEPS.has(name)) {
+    const src = BY_NAME.get(name)?.src ?? '';
+    DEPS.set(name, tokenize(src).filter(t => t.t === 'id' && t.v !== name && (BY_NAME.has(t.v) || t.v === 'scene')).map(t => t.v));
+  }
+  return DEPS.get(name)!;
+}
 
 function used(doc: Doc): { blocks: string[]; scene: boolean } {
   const own = new Set(fns(doc).map((f) => f.name));
@@ -13,13 +19,13 @@ function used(doc: Doc): { blocks: string[]; scene: boolean } {
   const visit = (n: string) => {
     if (n === 'scene') { scene = true; return; }
     if (own.has(n) || need.has(n) || !BY_NAME.has(n)) return;
-    need.add(n); DEPS.get(n)!.forEach(visit);
+    need.add(n); dependencies(n).forEach(visit);
   };
   idents(doc).forEach(visit);
   // Definitions must come before their uses, wherever a block sits in the palette.
   const blocks: string[] = [];
-  const place = (n: string) => { if (blocks.includes(n) || !need.has(n)) return; DEPS.get(n)!.forEach(place); blocks.push(n); };
-  BLOCKS.forEach((b) => place(b.name));
+  const place = (n: string) => { if (blocks.includes(n) || !need.has(n)) return; dependencies(n).forEach(place); blocks.push(n); };
+  need.forEach(place);
   return { blocks, scene };
 }
 
@@ -33,10 +39,7 @@ uniform float iTime;
 uniform vec4 iMouse;
 uniform int iFrame;
 uniform vec4 iSound;
-uniform sampler2D iChannel0;
-uniform sampler2D iChannel1;
-uniform sampler2D iChannel2;
-uniform sampler2D iChannel3;
+${CHANNELS.map(name => 'uniform sampler2D ' + name + ';').join('\n')}
 uniform sampler2D iBufferA;
 uniform sampler2D iBufferB;
 uniform sampler2D iBufferC;
@@ -55,6 +58,27 @@ export function passNames(doc: Doc): string[] {
   return [...['A', 'B', 'C', 'D'].filter((l) => have.has('buffer' + l)), 'image'];
 }
 
+/** Replace only the final display pass. Feedback buffers keep their original programs. */
+export function previewNode(doc: Doc, pass: string, key: string) {
+  const fn = fns(doc).find(f => f.name === pass);
+  if (!fn || !/^(mainImage|buffer[A-D])$/.test(pass)) return null;
+  const index = fn.body.findIndex(s => s.k === 'let' && s.id === key);
+  const node = fn.body[index];
+  const output = fn.params.find(p => p.type === 'vec4' && p.q === 'out');
+  if (!output || node?.k !== 'let') return null;
+  const id = node.id;
+  const rgb: Record<string, string> = {
+    float: `vec3(${id})`, int: `vec3(float(${id}))`, uint: `vec3(float(${id}))`,
+    bool: `vec3(${id} ? 1.0 : 0.0)`, vec2: `vec3(0.5 + 0.5 * ${id}, 0.5)`,
+    vec3: id, vec4: `${id}.rgb`,
+  };
+  if (!rgb[node.type]) return null;
+  const body = fn.body.slice(0, index + 1);
+  body.push({ k: 'set', op: '=', target: { k: 'id', v: output.name }, e: parseExpr(`vec4(${rgb[node.type]}, 1.0)`)!, note: [] });
+  const preview = assemble({ items: doc.items.map(it => it === fn ? { ...fn, body } : it) });
+  return preview.passes.find(p => p.name === (pass === 'mainImage' ? 'image' : pass.slice(-1)))!.src;
+}
+
 /** WebGL2 fragment shaders for the preview, one per pass. lineOffset maps GL error lines back to user lines. */
 export function assemble(doc: Doc): { src: string; passes: { name: string; src: string }[]; lineOffset: number } {
   const u = used(doc);
@@ -71,7 +95,7 @@ float iTime;
 float4 iMouse;
 int iFrame;
 float4 iSound; // bass, mids, treble, loudness, each 0 to 1
-sampler2D iChannel0, iChannel1, iChannel2, iChannel3;
+sampler2D ${CHANNELS.join(', ')};
 sampler2D iBufferA, iBufferB, iBufferC, iBufferD; // render bufferA..D into these before the image
 float mod(float x, float y) { return x - y * floor(x / y); }
 float2 mod(float2 x, float y) { return x - y * floor(x / y); }

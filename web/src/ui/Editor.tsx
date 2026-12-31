@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, go } from '../main';
 import { parse, print, fns, SyntaxErr, type Doc, type Lang, type Spans } from '../lang/lang';
-import { assemble, exportSource } from '../lang/build';
+import { assemble, previewNode, exportSource } from '../lang/build';
 import { addBlock, addBuffer, nodeKey, noteText, setNote, setSlot, shuffle } from '../lang/graph';
 import type { Block } from '../lang/stdlib';
 import { BUILTIN_TEX, DEFAULT_TEX, builtinTexture, type GLError, type Media } from '../gl/renderer';
@@ -15,7 +15,10 @@ import { Logo } from './Icon';
 import { Code } from './Code';
 import { Preview } from './Preview';
 
-const stopMedia = (m: Media | null) => { if (m instanceof HTMLVideoElement) { m.pause(); (m.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop()); } };
+const stopMedia = (m: Media | null) => {
+  if (m?.src.startsWith('blob:')) URL.revokeObjectURL(m.src);
+  if (m instanceof HTMLVideoElement) { m.pause(); (m.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop()); }
+};
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'shader';
 
 export function Editor({ id }: { id: string | null }) {
@@ -31,7 +34,7 @@ export function Editor({ id }: { id: string | null }) {
   const [glErr, setGlErr] = useState<GLError | null>(null);
   const [toast, setToast] = useState('');
   const [tex, setTex] = useState<string[]>(DEFAULT_TEX);
-  const [files, setFiles] = useState<(Media | null)[]>([null, null, null, null]);
+  const [files, setFiles] = useState<(Media | null)[]>(DEFAULT_TEX.map(() => null));
   const [right, setRight] = useState(() => +(localStorage.getItem('shaddy:right') ?? 0) || 440);
   const [owner, setOwner] = useState(false);
   const [hasDraft, setHasDraft] = useState(false);
@@ -45,8 +48,8 @@ export function Editor({ id }: { id: string | null }) {
       if (!live) return;
       if (s) base.current = { title: s.title, code: s.code, layout: s.layout ?? {}, tex: s.tex };
       const d: { title: string; code: string; layout: Layout; tex?: string[] } | null = shared ?? loadDraft(store) ?? base.current;
-      if (d) { setTitle(d.title); setCode(d.code); setLayout(d.layout ?? {}); if (d.tex) setTex(d.tex.map((t, i) => (t === 'webcam' ? DEFAULT_TEX[i]! : t))); }
-      (d?.tex ?? []).forEach(async (t, i) => { if (t !== 'file') return; const blob = await loadTexture(store, i); if (blob && live) showFile(i, blob); });
+      if (d) { setTitle(d.title); setCode(d.code); setLayout(d.layout ?? {}); if (d.tex) setTex(DEFAULT_TEX.map((fallback, i) => d.tex?.[i] === 'webcam' ? fallback : d.tex?.[i] ?? fallback)); }
+      (d?.tex ?? []).forEach(async (t, i) => { if (t !== 'file' || i >= DEFAULT_TEX.length) return; const blob = await loadTexture(store, i); if (blob && live) showFile(i, blob); });
       setHasDraft(!!loadDraft(store)); setReady(true);
     })();
     if (supabase) supabase.auth.getSession().then(({ data }) => live && setOwner(!!data.session));
@@ -68,8 +71,36 @@ export function Editor({ id }: { id: string | null }) {
   const openFiles = useRef(files); openFiles.current = files;
   useEffect(() => () => openFiles.current.forEach(stopMedia), []);
   const textures = useMemo(() => tex.map((t, i) => (t === 'file' || t === 'webcam' ? files[i] ?? null : builtinTexture(t))), [tex, files]);
-  const setChannel = (i: number, v: string) => setTex((t) => t.map((x, j) => (j === i ? v : x)));
-const takeFile = (i: number, f: File | undefined) => { if (!f || !/^(image|video)\//.test(f.type)) return; void saveTexture(store, i, f); showFile(i, f); setChannel(i, 'file'); };
+  const texture = (i: number) => {
+    const t = tex[i]!;
+    return (<div className="tex-row" key={i} onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
+      onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); e.stopPropagation(); takeFile(i, e.dataTransfer.files[0]); } }}>
+      <canvas width={64} height={64} ref={canvas => {
+        const img = textures[i];
+        if (canvas && img) {
+          const paint = () => canvas.getContext('2d')?.drawImage(img, 0, 0, 64, 64);
+          if (img instanceof HTMLVideoElement && img.readyState < 2) img.addEventListener('loadeddata', paint, { once: true });
+          else paint();
+        }
+      }} />
+      <div className="tex-meta"><strong>Texture {i}</strong><span className="mono dim">iChannel{i}</span></div>
+      <select value={t} aria-label={`Texture ${i} source`} onChange={(e) => { if (e.target.value === 'webcam') void webcam(i); else setChannel(i, e.target.value); }}>
+        {BUILTIN_TEX.map((n) => <option key={n} value={n}>{n}</option>)}
+        <option value="webcam">webcam</option>
+        {(t === 'file' || (files[i] && t !== 'webcam')) && <option value="file">imported</option>}
+      </select>
+      <label className="tex-import">Import<input type="file" accept="image/*,video/*" hidden onChange={(e) => { takeFile(i, e.target.files?.[0]); e.target.value = ""; }} /></label>
+    </div>);
+  };
+  const setChannel = (i: number, v: string) => {
+    const media = files[i];
+    if (media instanceof HTMLVideoElement && v !== 'webcam' && v !== 'file') {
+      if (media.srcObject) setMedia(i, null); else media.pause();
+    }
+    if (media instanceof HTMLVideoElement && v === 'file' && tex[i] !== 'file') void media.play().catch(() => undefined);
+    setTex(t => t.map((x, j) => j === i ? v : x));
+  };
+  const takeFile = (i: number, f: File | undefined) => { if (!f || !/^(image|video)\//.test(f.type)) return; void saveTexture(store, i, f); showFile(i, f); setChannel(i, 'file'); };
 
   // code -> graph. The last program that parsed stays on screen while you type.
   const parsed = useMemo(() => { try { return { ...parse(code, lang), err: null as SyntaxErr | null }; } catch (e) { return { doc: null, spans: null, err: e as SyntaxErr }; } }, [code, lang]);
@@ -80,13 +111,27 @@ const takeFile = (i: number, f: File | undefined) => { if (!f || !/^(image|video
   const list = fns(doc);
   const fn = list.find((f) => f.name === fnName) ?? list[list.length - 1];
 
+  const [follow, setFollow] = useState(false);
+  const [pin, setPin] = useState<{ pass: string; key: string } | null>(null);
+  const pass = pin?.pass ?? fn?.name;
+  const key = pin?.key ?? sel;
+  const src = useMemo(() => pass && key ? previewNode(doc, pass, key) : null, [doc, pass, key]);
+  useEffect(() => { if (pin && !src) setPin(null); }, [pin, src]);
+  const preview = follow && src;
+  const passes = useMemo(() => preview ? [...built.passes.slice(0, -1), { name: 'image', src: preview }] : built.passes, [built, preview]);
+  const togglePin = () => {
+    if (pin) setPin(null);
+    else if (src && pass && key) { setFollow(true); setPin({ pass, key }); }
+    else setToast('Select a block with a numeric or colour output');
+  };
+
   useEffect(() => { document.title = `${title} · Shaddy`; }, [title]);
   useEffect(() => {
     if (!ready || !parsed.doc) return;
     const glsl = print(parsed.doc, 'glsl').text;
     const b = base.current;
     const t = setTimeout(() => {
-      const sameTex = tex.join() === (b?.tex ?? DEFAULT_TEX).join();
+      const sameTex = tex.every((v, i) => v === (b?.tex?.[i] ?? DEFAULT_TEX[i]));
       if (b && b.code === glsl && b.title === title && !Object.keys(layout).length && sameTex) return;
       if (!b && glsl === STARTER && title === 'Untitled' && sameTex) return;
       saveDraft(store, { title, code: glsl, layout, tex }); setHasDraft(true);
@@ -103,6 +148,12 @@ const takeFile = (i: number, f: File | undefined) => { if (!f || !/^(image|video
   };
   const add = (b: Block, at?: { x: number; y: number }, wire?: { name: string; type: string }, base?: Layout) => {
     if (!parsed.doc || !fn) return;
+    if (b.name === 'textureSource') {
+      const used = new Set(code.match(/\biChannel\d+\b/g));
+      const i = tex.findIndex((_, n) => !used.has('iChannel' + n));
+      if (i < 0) setToast('All 12 channels are in use. This node shares Texture 0.');
+      if (i >= 0) b = { ...b, args: b.args.map(a => a.name === 'source' ? { ...a, def: 'iChannel' + i } : a) };
+    }
     const r = addBlock(parsed.doc, fn.name, b); let d = r.doc;
     if (wire) {
       const body = fns(d).find((f) => f.name === fn.name)!.body;
@@ -142,7 +193,7 @@ const takeFile = (i: number, f: File | undefined) => { if (!f || !/^(image|video
   const keys = useRef({ undo, redo }); keys.current = { undo, redo };
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || (e.target as HTMLElement).tagName === 'INPUT') return;
+      if (document.querySelector('dialog.composition[open]') || !(e.metaKey || e.ctrlKey) || (e.target as HTMLElement).tagName === 'INPUT') return;
       const k = e.key.toLowerCase(); if (k !== 'z' && k !== 'y') return;
       e.preventDefault(); e.stopPropagation(); if (k === 'y' || e.shiftKey) keys.current.redo(); else keys.current.undo();
     };
@@ -176,7 +227,7 @@ const takeFile = (i: number, f: File | undefined) => { if (!f || !/^(image|video
   const status = parsed.err ? `Code: ${parsed.err.message}` : glErr ? `Shader: ${glErr.msg}` : '';
 
   // Your own files and camera never leave the browser, so others get a built-in picture in that slot.
-  const publicTex = tex.map((t, i) => (t === 'file' || t === 'webcam' ? (base.current?.tex ?? DEFAULT_TEX)[i]! : t));
+  const publicTex = tex.map((t, i) => (t === 'file' || t === 'webcam' ? (base.current?.tex?.[i] ?? DEFAULT_TEX[i]!) : t));
   const share = async () => {
     if (!parsed.doc) return;
     const url = `${location.origin}/new#c=${encodeShare({ title, code: print(parsed.doc, 'glsl').text, layout: {}, tex: publicTex })}`;
@@ -188,7 +239,7 @@ const takeFile = (i: number, f: File | undefined) => { if (!f || !/^(image|video
     a.href = URL.createObjectURL(new Blob([exportSource(parsed.doc, lang)], { type: 'text/plain' }));
     a.download = `${slug(title)}.${lang}`; a.click(); URL.revokeObjectURL(a.href);
   };
-  const reset = () => { clearDraft(store); const b = base.current ?? { title: 'Untitled', code: STARTER, layout: {}, tex: undefined }; setTitle(b.title); setLang('glsl'); setCode(b.code); setLayout(b.layout); setTex(b.tex ?? DEFAULT_TEX); setHasDraft(false); };
+  const reset = () => { clearDraft(store); const b = base.current ?? { title: 'Untitled', code: STARTER, layout: {}, tex: undefined }; setTitle(b.title); setLang('glsl'); setCode(b.code); setLayout(b.layout); setTex(DEFAULT_TEX.map((v, i) => b.tex?.[i] ?? v)); setHasDraft(false); };
   const doPublish = async () => {
     if (!parsed.doc) return;
     const pid = id ?? slug(title);
@@ -221,18 +272,7 @@ const takeFile = (i: number, f: File | undefined) => { if (!f || !/^(image|video
           <Popover.Trigger><Button aria-label="Textures" size="2" variant="soft" color="gray"><ImageSquare size={16} /><span className="lbl">Textures</span></Button></Popover.Trigger>
           <Popover.Content width="372px" align="end">
             <div className="tex-list">
-              {tex.map((t, i) => (
-                <div className="tex-row" key={i}>
-{t === 'webcam' ? <span className="tex-live">Live</span> : t === 'file' && files[i] instanceof HTMLVideoElement ? <video src={files[i]!.src} muted loop autoPlay playsInline /> : <img alt="" src={t === 'file' ? files[i]?.src : builtinTexture(t).toDataURL()} />}
-                  <div className="tex-meta"><strong>Texture {i}</strong><span className="mono dim">iChannel{i}</span></div>
-                  <select value={t} aria-label={`Texture ${i} source`} onChange={(e) => { if (e.target.value === 'webcam') void webcam(i); else setChannel(i, e.target.value); }}>
-                    {BUILTIN_TEX.map((n) => <option key={n} value={n}>{n}</option>)}
-                    <option value="webcam">webcam</option>
-                    {(t === 'file' || (files[i] && t !== 'webcam')) && <option value="file">imported</option>}
-                  </select>
-                  <label className="tex-import">Import<input type="file" accept="image/*,video/*" hidden onChange={(e) => takeFile(i, e.target.files?.[0])} /></label>
-                </div>
-              ))}
+              {tex.map((_, i) => texture(i))}
               <p className="dim">Import a picture or a video, or drop one anywhere on this page. It all stays in your browser. Picture blocks read Texture 0; Look blocks can read any of them.</p>
             </div>
           </Popover.Content>
@@ -258,12 +298,17 @@ const takeFile = (i: number, f: File | undefined) => { if (!f || !/^(image|video
           {fn && (noteText(fn.note) || noting) && <div className="about">
             <Note className="about-text" text={noteText(fn.note)} label="About this graph" editing={noting} onEdit={(on) => setNoting(on && !!parsed.doc)} onSave={(t) => edit((d) => setNote(d, fn.name, null, t))} />
           </div>}
-          {fn ? <Graph fn={fn} lang={lang} layout={layout} sel={sel} locked={!parsed.doc} onSel={(k) => { setSel(k); if (k) setReveal((n) => n + 1); }} edit={edit} onLayout={setLayout} onAdd={add} />
+          {fn ? <Graph texture={texture} functions={list} pin={pin?.pass === fn.name ? pin.key : undefined} onPin={togglePin} fn={fn} lang={lang} layout={layout} sel={sel} locked={!parsed.doc} onSel={(k) => { setSel(k); if (k) setReveal((n) => n + 1); }} edit={edit} onLayout={setLayout} onAdd={add} />
             : <div className="graph empty dim">Write a function in the code and it appears here.</div>}
         </section>
         <div className="split" onPointerDown={split} onDoubleClick={() => setRight(440)} role="separator" aria-orientation="vertical" aria-label="Resize graph and code" />
         <section className="right">
-          <Preview passes={built.passes} textures={textures} name={slug(title)} onError={setGlErr} onShuffle={() => edit((d) => shuffle(d))} onNote={setToast} />
+          <div className="preview-mode">
+            <button aria-pressed={follow} onClick={() => { setFollow(!follow); setPin(null); }}>Node preview</button>
+            <span>{preview ? key : follow && sel ? 'Full image · no preview' : 'Full image'}</span>
+            <button disabled={!src} aria-pressed={!!pin} onClick={togglePin} title="Pin the live output while editing other blocks">{pin ? 'Unpin' : 'Pin'} <kbd>F</kbd></button>
+          </div>
+          <Preview passes={passes} textures={textures} name={slug(title)} onError={setGlErr} onShuffle={() => edit((d) => shuffle(d))} onNote={setToast} />
           <Code value={code} sel={selRange} err={errRange} reveal={reveal} onChange={(v) => { typed.current = true; setCode(v); }} onCursor={onCursor} />
           <div className={`status${status ? ' bad' : ''}`} role="status">{status ? <Warning size={14} weight="fill" /> : <Check size={13} weight="bold" />}<span>{status || 'Compiles'}</span></div>
         </section>

@@ -8,7 +8,8 @@ export function Preview({ passes, textures, name, onError, onShuffle, onNote }: 
   const canvas = useRef<HTMLCanvasElement>(null);
   const r = useRef<Renderer | null>(null);
   const good = useRef<Pass[]>([]);
-  const live = useRef(textures); live.current = textures;
+  const live = useRef(textures);
+  const uploaded = useRef<(TexImageSource | null)[]>([]);
   const clock = useRef({ base: 0, start: performance.now(), paused: false });
   const mouse = useRef<[number, number, number, number]>([0, 0, 0, 0]);
   const mic = useRef<Mic | null>(null);
@@ -40,7 +41,17 @@ export function Preview({ passes, textures, name, onError, onShuffle, onNote }: 
     for (const p of passes) { err = r.current!.compile(p.src); if (err) break; }
     if (!err) good.current = passes; onError(err);
   }, [passes]);
-  useEffect(() => { textures.forEach((t, i) => { if (!t || t instanceof HTMLVideoElement) return; const f = t instanceof HTMLImageElement ? cover(t) : t; if (f) r.current?.setChannel(i, f); }); }, [textures]);
+  useEffect(() => {
+    const channels = new Set(passes.flatMap(p => p.src.replace(/uniform sampler2D iChannel\d+;/g, '').match(/\biChannel\d+\b/g) ?? []));
+    live.current = textures.map((t, i) => channels.has('iChannel' + i) ? t : null);
+    live.current.forEach((t, i) => {
+      if (!t || t === uploaded.current[i]) return;
+      uploaded.current[i] = t;
+      if (t instanceof HTMLVideoElement) return;
+      const f = t instanceof HTMLImageElement ? cover(t) : t;
+      if (f) r.current?.setChannel(i, f);
+    });
+  }, [textures, passes]);
 
   const toggle = () => {
     const k = clock.current; const now = performance.now();

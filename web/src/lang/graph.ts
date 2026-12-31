@@ -125,7 +125,7 @@ export function viewFn(fn: Fn, L: Lang = 'glsl'): { nodes: NodeV[]; wires: Wire[
       const seen = new Set<string>();
       for (const t of s.toks) if (def.has(t) && !seen.has(t) && !(w.includes(t) && !def.has(t))) { seen.add(t); const d = def.get(t)!; if (d.key !== key) wires.push({ from: d.key, port: d.port, to: key, slot: -1, type: d.type }); }
     }
-    node.h = HEAD_H + node.slots.length * ROW_H + (node.raw.length ? Math.min(node.raw.length, 10) * LINE_H + 12 : 0) + PAD + noteH(node.note);
+    node.h = HEAD_H + node.slots.length * ROW_H + node.slots.filter(s => s.kind === 'tex' && s.text.startsWith('iChannel')).length * 48 + (node.raw.length ? Math.min(node.raw.length, 10) * LINE_H + 12 : 0) + PAD + noteH(node.note);
     nodes.push(node);
     for (const name of w) def.set(name, { key, port: 0, type: s.k === 'let' ? s.type : def.get(name)?.type });
   });

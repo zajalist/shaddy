@@ -1,6 +1,7 @@
 // The block library. Every block is a plain GLSL function; the palette entry
 // (label, defaults, slider ranges) is metadata around it. HLSL versions are
 // produced by running these same functions through the compiler.
+import { studio } from './studio';
 import { parse, fns, type Fn } from './lang';
 
 export interface ArgMeta { name: string; type: string; def: string; min?: number; max?: number; color?: boolean }
@@ -89,6 +90,7 @@ const RAW: [cat: string, label: string, spec: string, src: string, doc: string][
   ['Picture', 'Lens warp', 'uv=uv amount=0.4:-1:2', `vec2 lensWarp(vec2 uv, float amount) { vec2 q = uv - 0.5; return 0.5 + q * (1.0 + amount * dot(q, q)); }`, 'Bulges or pinches the picture.'],
   ['Picture', 'Wobble', 'uv=uv amount=0.01:0:0.1 waves=20.0:1:80 t=iTime', `vec2 wobble(vec2 uv, float amount, float waves, float t) { return uv + amount * vec2(sin(uv.y * waves + t), cos(uv.x * waves + t)); }`, 'Wavy picture, like heat haze.'],
 
+  ['Picture', 'Texture', 'source=iChannel0 p=uv', `vec3 textureSource(sampler2D source, vec2 p) { vec2 uv = p * vec2(iResolution.y / iResolution.x, 1.0) + 0.5; return texture(source, uv).rgb; }`, 'Import a picture, video or webcam as a colour output. Reuse the channel to share it.'],
   ['Picture', 'Sample texture', 'tex=iChannel1 uv=uv', `vec3 sampleTex(sampler2D tex, vec2 uv) { return texture(tex, uv).rgb; }`, 'Reads any texture you imported, at a position from 0 to 1.'],
   ['Picture', 'Texture on screen', 'tex=iChannel1 p=uv scale=1.0:0.1:10', `vec3 screenTex(sampler2D tex, vec2 p, float scale) { return texture(tex, p * scale + 0.5).rgb; }`, 'Wraps a texture across the screen, repeating.'],
 
@@ -288,12 +290,27 @@ export const BLOCKS: Block[] = [
       args: fn.params.map((p) => ({ name: p.name, type: p.type, def: meta[p.name]?.def ?? '0.0', ...meta[p.name] }) as ArgMeta),
     };
   }),
+  // Don't parse hundreds of unused effect bodies on startup.
+  ...studio.map(([cat, label, spec, src, doc]): Block => {
+    const [, type, name, signature] = /^\s*(\w+)\s+(\w+)\(([^)]*)\)/.exec(src)!;
+    const meta = parseSpec(spec);
+    const args = signature.split(',').map(part => {
+      const [type, name] = part.trim().split(/\s+/);
+      return { type, name, ...meta[name] } as ArgMeta;
+    });
+    let fn: Fn | undefined;
+    return { cat, label, name, type, src, args, doc, varName: name.slice(2,3).toLowerCase() + name.slice(3),
+      get fn() { return fn ??= fns(parse(src).doc)[0]; } };
+  }),
   ...TPL.map(([cat, label, type, varName, tpl, doc]): Block => ({ name: '', label, cat, doc, type, varName, tpl, args: [] })),
 ];
-export const SAMPLERS = ['iChannel0', 'iChannel1', 'iChannel2', 'iChannel3', 'iBufferA', 'iBufferB', 'iBufferC', 'iBufferD'];
+// Leave four of WebGL2's sixteen fragment texture units for feedback buffers.
+export const CHANNELS = Array.from({ length: 12 }, (_, i) => 'iChannel' + i);
+export const SAMPLERS = [...CHANNELS, 'iBufferA', 'iBufferB', 'iBufferC', 'iBufferD'];
 export const BY_NAME = new Map(BLOCKS.filter((b) => b.name).map((b) => [b.name, b]));
-export const CATS = ['Start', 'Shape', 'Pattern', 'Light', 'Abstract', 'Color', 'Look', 'Picture', 'Buffer', 'Move', '3D shape', '3D space', 'Camera', '3D light', 'Math'];
+export const CATS = ['Start', 'Shape', 'Pattern', 'Light', 'Abstract', 'Cinema', 'Field', 'Surface', 'Print', 'Optics', 'Wipe', 'Warp', 'Color', 'Look', 'Picture', 'Buffer', 'Move', '3D shape', '3D space', 'Camera', '3D light', 'Math'];
 export const CAT_COLOR: Record<string, string> = {
+  Cinema: '#c98a12', Field: '#5b8f3a', Surface: '#1f8a70', Print: '#b8506a', Optics: '#c98a12', Wipe: '#c2562d', Warp: '#3f63c9',
   Start: '#6b7178', Shape: '#1f8a70', Pattern: '#5b8f3a', Light: '#c98a12', Color: '#b8506a', Picture: '#c2562d', Abstract: '#c98a12', Look: '#c2562d', Buffer: '#c8703f',
   Move: '#3f63c9', '3D shape': '#1f8f7d', '3D space': '#5a72cf', Camera: '#2f8db0', '3D light': '#7d5bb5', Math: '#6b7178',
   Screen: '#6a2428', Return: '#6a2428', Code: '#6b7178',

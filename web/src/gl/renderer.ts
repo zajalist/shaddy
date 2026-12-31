@@ -1,5 +1,5 @@
 // A small WebGL2 runner: fullscreen passes, up to four feedback buffers
-// (A-D) and four texture channels. Everything happens in the browser.
+// (A-D) and twelve texture channels. Everything happens in the browser.
 const VERT = `#version 300 es
 void main() {
   vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
@@ -10,6 +10,7 @@ import { demoBeat, type Sound } from './sound';
 
 export interface GLError { line: number; msg: string }
 export interface Pass { name: string; src: string } // name: 'A'..'D' or 'image'
+import { CHANNELS } from '../lang/stdlib';
 interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer }
 const LETTERS = ['A', 'B', 'C', 'D'];
 
@@ -29,11 +30,12 @@ export class Renderer {
     this.vs = gl.createShader(gl.VERTEX_SHADER)!; gl.shaderSource(this.vs, VERT); gl.compileShader(this.vs);
     this.black = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.black);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
-    for (let i = 0; i < 4; i++) { this.chan.push(gl.createTexture()!); this.setChannel(i, builtinTexture(DEFAULT_TEX[i]!)); }
+
   }
 
   setChannel(i: number, img: TexImageSource) {
     const gl = this.gl; if (!gl) return;
+    this.chan[i] ??= gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, this.chan[i]!);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
@@ -101,9 +103,16 @@ export class Renderer {
       gl.uniform1i(gl.getUniformLocation(p, 'iFrame'), this.frameNo);
       gl.uniform4f(gl.getUniformLocation(p, 'iMouse'), ...mouse);
       gl.uniform4f(gl.getUniformLocation(p, 'iSound'), ...sound);
+      for (let i = 0; i < CHANNELS.length; i++) {
+        const loc = gl.getUniformLocation(p, CHANNELS[i]!);
+        if (!loc) continue;
+        gl.activeTexture(gl.TEXTURE0 + i);
+        if (!this.chan[i]) this.setChannel(i, builtinTexture(DEFAULT_TEX[i]!));
+        gl.bindTexture(gl.TEXTURE_2D, this.chan[i]!); gl.uniform1i(loc, i);
+      }
       for (let i = 0; i < 4; i++) {
-        gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, this.chan[i]!); gl.uniform1i(gl.getUniformLocation(p, 'iChannel' + i), i);
-        gl.activeTexture(gl.TEXTURE4 + i); gl.bindTexture(gl.TEXTURE_2D, this.bufs.get(LETTERS[i]!)?.read.tex ?? this.black); gl.uniform1i(gl.getUniformLocation(p, 'iBuffer' + LETTERS[i]), 4 + i);
+        const unit = CHANNELS.length + i;
+        gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, this.bufs.get(LETTERS[i]!)?.read.tex ?? this.black); gl.uniform1i(gl.getUniformLocation(p, 'iBuffer' + LETTERS[i]), unit);
       }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (buf) { const t = buf.read; buf.read = buf.write; buf.write = t; }
@@ -117,7 +126,7 @@ export class Renderer {
 
 // ---- built-in textures ----------------------------------------------------
 export const BUILTIN_TEX = ['photo', 'figure', 'head', 'eye', 'noise', 'checker', 'gradient'] as const;
-export const DEFAULT_TEX = ['photo', 'noise', 'checker', 'gradient'];
+export const DEFAULT_TEX = CHANNELS.map((_, i) => ['photo', 'noise', 'checker', 'gradient'][i] ?? 'checker');
 const cache = new Map<string, HTMLCanvasElement>();
 export function builtinTexture(name: string): HTMLCanvasElement {
   const hit = cache.get(name); if (hit) return hit;
@@ -197,7 +206,7 @@ const sharedTex = [...DEFAULT_TEX];
 /** Render a shader into a 2D canvas (library thumbnails). Buffered shaders get a short warm-up. */
 export function renderThumb(passes: Pass[], target: HTMLCanvasElement, time: number, tex: string[] = DEFAULT_TEX): GLError | null {
   if (!shared) { const c = document.createElement('canvas'); c.width = 480; c.height = 270; shared = new Renderer(c); }
-  tex.forEach((t, i) => { const name = (BUILTIN_TEX as readonly string[]).includes(t) ? t : DEFAULT_TEX[i]!; if (sharedTex[i] !== name) { shared!.setChannel(i, builtinTexture(name)); sharedTex[i] = name; } });
+  DEFAULT_TEX.forEach((fallback, i) => { const t = tex[i] ?? fallback; const name = (BUILTIN_TEX as readonly string[]).includes(t) ? t : DEFAULT_TEX[i]!; if (sharedTex[i] !== name) { shared!.setChannel(i, builtinTexture(name)); sharedTex[i] = name; } });
   for (const p of passes) { const e = shared.compile(p.src); if (e) return e; }
   const warm = passes.length > 1 ? 45 : 0;
   for (let i = warm; i >= 0; i--) shared.frame(passes, time - i / 30);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parse, print, parseExpr, printExpr, fns, type Lang } from './lang';
 import { BLOCKS, BY_NAME } from './stdlib';
-import { assemble, exportSource } from './build';
+import { previewNode, assemble, exportSource } from './build';
 import { addBlock, addBuffer, connect, duplicate, noteText, pullOut, removeNode, setNote, setSlot, shuffle, viewFn } from './graph';
 import { STARTER } from '../data/seeds';
 import { BUNDLED as SEEDS } from '../data/store';
@@ -155,5 +155,30 @@ describe('graph edits', () => {
     const three = addBlock(parse(STARTER).doc, 'mainImage', BY_NAME.get('raymarch')!).doc;
     expect(fns(three)[0]!.name).toBe('scene');
     expect(parse(print(three).text).doc).toEqual(three);
+  });
+});
+
+describe('studio blocks and live inspection', () => {
+  it('has unique function names and usable default arguments', () => {
+    const named = BLOCKS.filter(b => b.name);
+    expect(new Set(named.map(b => b.name)).size).toBe(named.length);
+    for (const b of named) for (const arg of b.args) expect(parseExpr(arg.def), b.name + '.' + arg.name).toBeTruthy();
+  });
+  it('cuts off downstream work without rewriting the saved program', () => {
+    const doc = parse(STARTER).doc;
+    const original = print(doc).text;
+    const src = previewNode(doc, 'mainImage', 'light');
+    expect(src).toContain('vec3(light)');
+    expect(src).not.toContain('vec3 col =');
+    expect(previewNode(doc, 'mainImage', 'removed')).toBeNull();
+    expect(print(doc).text).toBe(original);
+  });
+  it('includes only the chosen effect and its dependencies', () => {
+    const r = addBlock(parse(STARTER).doc, 'mainImage', BY_NAME.get('fxAgateGoldfoil')!);
+    const src = previewNode(r.doc, 'mainImage', r.key);
+    expect(src).toContain('float fxAgate(');
+    expect(src).not.toContain('fxEclipse');
+    expect(src).toContain('uniform sampler2D iChannel11;');
+    expect(exportSource(r.doc,'hlsl')).toContain('iChannel11');
   });
 });

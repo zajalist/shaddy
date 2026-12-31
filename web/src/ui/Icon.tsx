@@ -25,6 +25,13 @@ const RING: G = { d: c(12, 12, 8.5) + c(12, 12, 4.5) };
 const NOISE = 'M2.5 14c2-6 3.5-6 5 0s3 4 4.5-2 3-7 4.5-1 3 5 5-2';
 
 const FAMILY: Record<string, G> = {
+  Cinema: { d: FRAME + 'M3 8h18M7 4v4M12 4v4M17 4v4M10 11l5 3-5 3z' },
+  Field: { d: 'M3 7q4-5 9 0t9 0M3 12q4-5 9 0t9 0M3 17q4-5 9 0t9 0' },
+  Print: { d: 'M3 11l8-8M3 17L17 3M5 21L21 5M11 21l10-10M17 21l4-4' },
+  Optics: { d: 'M3 19L12 4l9 15zM2 12h9l11-3M11 12l11 2M11 12l11 5' },
+  Warp: { d: SPIRAL },
+  Surface: { d: 'M2 9l10-5 10 5-10 5zM2 13l10 5 10-5M2 17l10 5 10-5' },
+  Wipe: { d: rr(3,3,18,3)+'M15 3L9 21M12 12h8M17 9l3 3-3 3' },
   Start: { d: c(12, 12, 6) + 'M12 2.500v3M12 18.500v3M2.5 12h3M18.5 12h3', f: c(12, 12, 2.2) },
   Shape: { d: c(9.5, 9.5, 5.5) + rr(11, 11, 9, 2), f: rr(11, 11, 9, 2) },
   Pattern: { d: 'M3 7c3-3 6 3 9 0s6-3 9 0M3 12c3-3 6 3 9 0s6-3 9 0M3 17c3-3 6 3 9 0s6-3 9 0', f: 'M3 7c3-3 6 3 9 0s6-3 9 0v5c-3-3-6 3-9 0s-6-3-9 0z' },
@@ -45,6 +52,50 @@ const FAMILY: Record<string, G> = {
   Code: { d: 'M9 4c-3 0-1.5 8-4.5 8 3 0 1.5 8 4.5 8M15 4c3 0 1.5 8 4.5 8-3 0-1.5 8-4.5 8' },
 };
 
+// A pattern keeps its silhouette across print, lighting and compositing.
+const patterns: Record<string, string> = {
+  Agate: 'M4 16C0 7 11 0 18 5S20 22 11 21Q6 21 4 16ZM8 14C5 8 15 4 17 11S10 19 8 14Z',
+  Dunes: 'M2 14Q9 2 22 10M2 18Q14 10 22 14M9 20Q17 16 22 18',
+  Silkfolds: 'M4 21C18 14 0 7 11 3M10 21C24 14 6 7 17 3M16 21Q23 16 19 10',
+  Marbling: SPIRAL+'M3 6Q8 0 17 3',
+  Chladni: rr(3,3,18)+'M3 3Q12 12 3 21M21 3Q12 12 21 21M3 3Q12 12 21 3M3 21Q12 12 21 21',
+  Vortex: SPIRAL,
+  Petals: c(12,7,4)+c(7,12,4)+c(12,17,4)+c(17,12,4),
+  Honeycomb: 'M6 8l6-4 6 4v8l-6 4-6-4zM6 8L2 6M18 8l4-2M6 16l-4 2M18 16l4 2',
+  Scales: 'M2 5q5 11 10 0 5 11 10 0M2 12q5 11 10 0 5 11 10 0M7 17q5 9 10 0',
+  Voronoi: 'M3 5l9-2 8 5 1 10-8 3-10-6zM3 5l8 6 9-3M11 11l2 10',
+  Pebbles: c(8,9,5)+c(17,6,3)+c(15,16,5)+c(6,18,2),
+  Bark: 'M4 3l2 8-2 10M11 3L9 14l3 7M16 3l-2 6 3 8M21 5l-2 6 2 10',
+  Quilt: rr(3,3,18)+'M12 3v18M3 12h18M6 6l3 3M15 15l3 3M6 18l3-3M15 9l3-3',
+  Twill: 'M4 6h16M4 12h16M4 18h16M6 3v6M6 15v6M12 9v6M18 3v6M18 15v6',
+  Truchet: rr(3,3,18)+'M3 12q9 0 9-9M12 21q0-9 9-9',
+  Parquet: 'M3 9l9-6 9 6M3 15l9-6 9 6M3 21l9-6 9 6',
+  Dragonskin: 'M3 3l3 9 6-9 6 9 3-9M3 12l3 9 6-9 6 9 3-9',
+  Woodcut: 'M3 8Q9 0 16 6T21 19M3 15Q9 2 15 14T21 21M5 21Q10 11 12 19',
+  Terrain: 'M2 19L9 5l5 8 3-5 5 11zM6 11l3 2 3-3',
+  Ridgeline: 'M2 17l4-9 5 4 4-8 7 13M4 20h16',
+  Frost: 'M12 2v20M3 7l18 10M3 17L21 7M8 4l4 4 4-4M8 20l4-4 4 4',
+  Solarwind: 'M2 16q4-11 14-7t4-5M2 20q7-9 15-6t3 6',
+  Nebula: 'M6 18a4 4 0 0 1 0-8 6 6 0 0 1 12-1 5 5 0 0 1 0 10z'+c(12,13,2),
+  Raindrops: DROP,
+  River: 'M6 3C20 8 0 14 13 21M12 3C26 8 6 14 19 21',
+  Plumes: 'M5 20C0 13 14 8 8 3M11 21C6 14 20 9 14 4M17 21Q14 17 20 10',
+  Oscilloscope: 'M2 12h4l3-9 5 18 3-9h5',
+  Chase: c(12,12,9)+'M12 3v9l7-5',
+  Lenticular: 'M4 3q5 9 0 18M9 3q5 9 0 18M14 3q5 9 0 18M19 3q5 9 0 18',
+  Knot: c(12,8,5)+c(8,15,5)+c(16,15,5),
+  Starmap: SPARK.d,
+  Rain: 'M6 3L3 12M12 3L6 21M18 3l-6 18M21 12l-3 9',
+  Voronoiweb: 'M3 3l18 18M3 21L21 3M12 2v20M2 12h20M5 12l7-7 7 7-7 7z',
+  Interlace: 'M2 7c8-12 12 22 20 10M2 17C10 29 14-5 22 7',
+  Rippletank: c(8,12,6)+c(16,12,6)+c(8,12,2)+c(16,12,2),
+  Labyrinth: 'M3 20V3h18v18H8V8h8v8h-4v-4',
+  Sunflower: c(12,12,4)+'M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M5 19l3-3M16 8l3-3',
+  Cutglass: 'M3 9l5-5h8l5 5-9 12zM3 9h18M8 4l4 17 4-17',
+  Paper: 'M5 3h10l4 4v14H5zM15 3v5h4M8 12h8M8 16h6',
+  Kiln: 'M12 2Q2 13 6 18T18 18Q22 13 12 2ZM12 12Q5 21 12 21T12 12Z',
+};
+const patternKeys = Object.keys(patterns).sort((a,b) => b.length-a.length);
 const BLOCK: Record<string, G> = {
   // light
   laser: { d: 'M3 20L21 4M15.5 4H21v5.5', f: 'M3 20L19 3l3 3z' },
@@ -115,7 +166,13 @@ const BLOCK: Record<string, G> = {
   Colour: FAMILY.Color!, tint: FAMILY.Color!,
   Point: TARGET, hit: TARGET, hitPoint: TARGET,
   slide: FAMILY.Move!, move: { d: MOVE },
-  rotate: { d: SPIN }, spin: { d: SPIN }, tumble: { d: SPIN }, tilt: { d: SPIN },
+  textureSource: { d: FRAME + 'M4 17l6-6 4 4 2-2 5 4' + c(15,9,2) },
+  fxSilverBloom: { d: SPARK.d + c(10,11,8) }, fxGoldDust: { d: c(7,7,3)+c(16,14,5)+c(6,18,2)+c(18,5,1) },
+  fxEclipse: { d: c(12,12,8)+c(14,10,6) }, fxFrond: { d: 'M4 21L19 4Q3 3 5 19Q20 20 19 4M10 14V8M10 14h6' },
+  rotate: { d: SPIN },
+  spin: { d: 'M12 2v20M18 6C24 9 21 15 12 15S0 9 6 6M5 2l2 4-4 1' + c(12, 10, 2) },
+  tumble: { d: 'M2 12h20M6 6C9 0 15 3 15 12S9 24 6 18M2 19l4-2 1 4' + c(10, 12, 2) },
+  tilt: { d: 'M3 16l18-8M4 20h16M9 20l3-7 3 7M5 5l4-2-1 4M3 12Q3 6 8 4' },
   zoom: { d: ZOOM }, dollyZoom: { d: ZOOM },
   tile: { d: rr(4, 4, 7) + rr(13, 4, 7) + rr(4, 13, 7) + rr(13, 13, 7), f: rr(4, 4, 7) + rr(13, 13, 7) },
   repeatFloor: { d: rr(4, 4, 7) + rr(13, 4, 7) + rr(4, 13, 7) + rr(13, 13, 7), f: rr(4, 4, 7) + rr(13, 13, 7) },
@@ -157,7 +214,7 @@ const BLOCK: Record<string, G> = {
   heat: { d: 'M12 3c1 4 5 5.5 5 10.500a5 5 0 0 1-10 0c0-2 1-3 2-4 .5 1.5 1 2 2 2.500C10.5 9 11 6 12 3z', f: 'M12 3c1 4 5 5.5 5 10.500a5 5 0 0 1-10 0c0-2 1-3 2-4 .5 1.5 1 2 2 2.500C10.5 9 11 6 12 3z' },
   addLight: { d: c(12, 12, 8.5) + 'M12 8v8M8 12h8' }, Add: { d: c(12, 12, 8.5) + 'M12 8v8M8 12h8' },
   screenBlend: { d: rr(4, 4, 11, 2) + rr(9, 9, 11, 2), f: rr(9, 9, 11, 2) }, posterize: { d: 'M4 19h4v-5h4V9h4V5h4', },
-  contrast: HALF, grayscale: HALF, invert: HALF, threshold: HALF, rim: HALF, contactShade: HALF, saturation: HALF, duotone: HALF, hueShift: { d: c(12, 12, 8.5) + SPIN.replace('M19.5 12a7.5 7.5 0 1 1-2.8-5.85', '').replace('M17.5 2.500v4h-4', '') + 'M12 7.500a4.5 4.5 0 1 0 4.5 4.500M12 4.800v5.400l2.5-2.700z' },
+  contrast: HALF, grayscale: HALF, invert: HALF, threshold: HALF, rim: HALF, contactShade: HALF, saturation: HALF, duotone: HALF, hueShift: { d: c(12, 12, 8.5) + 'M12 7.500a4.5 4.5 0 1 0 4.5 4.500M12 4.800v5.400l2.5-2.700z' },
   tonemap: { d: 'M3 19c7 0 9-3 11-8s3-6 7-6M3 5v14h18' },
   vignette: { d: FRAME + c(12, 12, 4.5) }, grain: { d: FRAME + 'M7.5 9h.01M12 8h.01M16.5 9.500h.01M8 13h.01M12.5 12.500h.01M16 14.500h.01M10 16h.01' },
   image: FAMILY.Picture!, trail: { d: c(17, 12, 4) + 'M3 9.500h8M2 12h8.500M3 14.500h8', f: c(17, 12, 4) }, smear: { d: 'M4 17c4 0 5-3 8-3s4 3 8 3M4 12c4 0 5-3 8-3s4 3 8 3M4 7c4 0 5-3 8-3s4 3 8 3' },
@@ -186,7 +243,8 @@ const BLOCK: Record<string, G> = {
 export const blockIconKey = (b: Block) => b.name || b.label;
 
 export function BlockIcon({ cat, name, size = 20 }: { cat: string; name?: string; size?: number; bare?: boolean }) {
-  const g = (name && BLOCK[name]) || FAMILY[cat] || FAMILY.Math!;
+  const pattern = name?.startsWith('fx') && patternKeys.find(k => name.startsWith(k, 2));
+  const g: G = (pattern && { d: patterns[pattern]! }) || (name && BLOCK[name]) || FAMILY[cat] || FAMILY.Math!;
   return (
     <svg className="glyph" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={1.5} data-cat={cat} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {g.f && <path className="glyph-fill" d={g.f} stroke="none" />}
